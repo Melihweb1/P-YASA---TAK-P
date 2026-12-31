@@ -117,20 +117,24 @@ html, body {
 }
 
 .topbar-title-row {
-  position: relative;
   width: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
-  justify-content: center;
-  padding: 13px 18px;
+  gap: 12px;
+  padding: 14px 20px;
   background: linear-gradient(180deg, rgba(41, 98, 255, 0.08) 0%, rgba(19, 23, 34, 0) 100%);
   border-bottom: 1px solid var(--line);
 }
 
 .brand {
+  grid-column: 2;
+  justify-self: center;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
+  text-align: center;
 }
 .brand-dot {
   width: 11px;
@@ -151,14 +155,12 @@ html, body {
 
 /* Sağ Üst Terminal Saat Kartı */
 .topbar-title-row .topbar-status {
-  position: absolute;
-  right: 16px;
-  top: 50%;
-  transform: translateY(-50%);
+  grid-column: 3;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 5px 12px 5px 10px;
+  gap: 10px;
+  padding: 6px 13px 6px 11px;
   background: #0e1118;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
@@ -198,8 +200,8 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 0 12px;
+  gap: 6px;
+  padding: 0 16px;
   background: var(--surface);
   flex-wrap: wrap;
 }
@@ -207,14 +209,16 @@ html, body {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 7px;
   background: transparent;
   border: none;
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 12.6px;
+  font-size: 12.8px;
   font-weight: 600;
-  padding: 11px 16px;
+  padding: 12px 18px;
+  text-align: center;
   cursor: pointer;
   transition: color 0.14s, background 0.14s;
 }
@@ -325,16 +329,20 @@ html, body {
 .mover-pill .dn-t { color: var(--red); font-weight: 700; font-family: var(--font-mono); font-size: 11px; }
 
 /* KPI Cards */
-.kpi-row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.kpi-row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 12px 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
 }
-.kpi-card span { display: block; font-size: 10.8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.35px; color: var(--text-dim); margin-bottom: 4px; }
-.kpi-card strong { font-family: var(--font-mono); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; color: #f8fafc; }
-.kpi-card small { display: block; margin-top: 2px; font-size: 11px; color: var(--text-dim); }
+.kpi-card span { display: block; font-size: 10.6px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.45px; color: var(--text-dim); margin-bottom: 2px; }
+.kpi-card strong { font-family: var(--font-mono); font-size: 17.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #f8fafc; line-height: 1.25; }
+.kpi-card small, .kpi-card em { display: block; font-style: normal; margin-top: 3px; font-size: 11.2px; color: var(--text-dim); line-height: 1.3; }
 
 .chip-stats { display: flex; gap: 6px; flex-wrap: wrap; }
 .stat-chip {
@@ -354,21 +362,23 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 11px 13px;
-  margin-bottom: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
 }
-.filter-bar { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 12px; }
 .filter-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 7px;
   background: #0e1118;
   color: var(--text-muted);
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 5px 11px;
+  padding: 6px 12px;
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.12s ease;
@@ -438,7 +448,7 @@ html, body {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  padding: 10px 13px;
+  padding: 11px 14px;
   text-align: left;
   border-bottom: 1px solid var(--line-strong);
   white-space: nowrap;
@@ -450,7 +460,7 @@ html, body {
 .data-table tbody tr { border-bottom: 1px solid var(--line); transition: background 0.08s; cursor: pointer; }
 .data-table tbody tr:last-child { border-bottom: none; }
 .data-table tbody tr:hover { background: var(--surface-hover); }
-.data-table td { padding: 9.5px 13px; vertical-align: middle; }
+.data-table td { padding: 10.5px 14px; vertical-align: middle; }
 
 .num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .col-fav { width: 34px; text-align: center !important; padding-right: 2px !important; }
@@ -464,27 +474,33 @@ html, body {
 .cat-dot { font-size: 9.5px; font-weight: 700; color: var(--text-muted); background: #1e222d; border: 1px solid var(--line); padding: 0 5px; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.25px; }
 
 .price-main { font-family: var(--font-mono); font-weight: 600; font-size: 12.8px; color: #f1f5f9; }
-.price-curr { font-size: 10.5px; color: var(--text-dim); margin-left: 2px; }
+.price-curr { font-size: 10.8px; color: var(--text-dim); margin-left: 4px; }
 
-.change-pill { display: inline-flex; padding: 2px 7px; border-radius: 4px; font-family: var(--font-mono); font-weight: 700; font-size: 11.3px; }
+.change-pill { display: inline-flex; align-items: center; justify-content: center; padding: 3px 8px; border-radius: 4px; font-family: var(--font-mono); font-weight: 700; font-size: 11.3px; line-height: 1.2; }
 .up { color: var(--green); background: var(--green-soft); }
 .down { color: var(--red); background: var(--red-soft); }
 .flat { color: var(--text-muted); background: rgba(152, 160, 179, 0.1); }
 .text-green { color: var(--green); }
 .text-red { color: var(--red); }
 .range-cell { font-family: var(--font-mono); font-size: 11.2px; color: var(--text-dim); }
-.col-spark { width: 102px; }
-.col-action { width: 88px; text-align: right !important; white-space: nowrap; }
+.col-spark { width: 106px; }
+.col-action { min-width: 96px; text-align: right !important; white-space: nowrap; }
 
 .mini-chart-btn, .ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   background: transparent;
   border: 1px solid var(--line-strong);
   color: var(--text-muted);
   font-family: inherit;
-  font-size: 11.2px;
+  font-size: 11.4px;
   font-weight: 600;
-  padding: 4px 9px;
-  border-radius: 5px;
+  line-height: 1.2;
+  padding: 5px 11px;
+  border-radius: 6px;
+  text-align: center;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.12s;
@@ -493,14 +509,20 @@ html, body {
 .ghost-btn.danger:hover { color: #ff8a80; border-color: var(--red); background: var(--red-soft); }
 
 .btn-solid {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   background: var(--accent);
   color: #fff;
   border: none;
   border-radius: 6px;
-  padding: 8px 15px;
+  padding: 8px 16px;
   font-family: inherit;
   font-size: 12.4px;
   font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
   cursor: pointer;
   align-self: flex-start;
   transition: background 0.12s;
@@ -570,9 +592,9 @@ html, body {
 .btc-regime.neutral { color: var(--text-muted); background: #1e222d; border: 1px solid var(--line-strong); }
 
 /* ============ Paneller & Formlar ============ */
-.two-col-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.panel-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 15px 16px; }
-.panel-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.55px; color: var(--text-muted); margin-bottom: 11px; }
+.two-col-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.panel-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.panel-title { font-size: 11.2px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.55px; color: var(--text-muted); margin-bottom: 12px; }
 
 .inline-form-col { display: flex; flex-direction: column; gap: 10px; }
 .form-row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -744,7 +766,22 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
   z-index: 80;
   justify-content: space-around;
 }
-.mnav-btn { flex: 1; background: transparent; border: none; color: var(--text-dim); font-family: inherit; font-size: 10.5px; font-weight: 700; padding: 7px 1px; border-radius: 6px; cursor: pointer; }
+.mnav-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10.6px;
+  font-weight: 700;
+  text-align: center;
+  padding: 8px 2px;
+  border-radius: 6px;
+  cursor: pointer;
+}
 .mnav-btn.active { color: #7aa2ff; background: var(--accent-soft); }
 
 /* Backtest, Split Grid, 2FA Box */
@@ -808,9 +845,9 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
   .tv-canvas-wrap { height: 390px; }
   .tv-sym-sel { min-width: 120px; max-width: 155px; }
   .topbar.topbar-centered { border-radius: 10px; margin-bottom: 12px; }
-  .topbar-title-row { flex-direction: column; gap: 6px; padding: 10px 12px; }
+  .topbar-title-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px 14px; }
   .topbar-title-row .brand h1 { font-size: 17px; }
-  .topbar-title-row .topbar-status { position: static; transform: none; padding: 4px 10px; }
+  .topbar-title-row .topbar-status { justify-self: center; padding: 5px 12px; }
   .summary-strip { gap: 7px; }
   .summary-card { padding: 9px 10px; }
   .sum-price { font-size: 14px; }
@@ -988,7 +1025,7 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
 .fc-bars-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 10px; }
 .fc-period-col { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
 .fc-period-lbl { font-size: 10.6px; font-weight: 800; color: var(--text-muted); text-align: center; margin-bottom: 6px; letter-spacing: 0.3px; }
-.fc-bar-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 5px; margin-bottom: 5px; font-family: var(--font-mono); font-size: 10.5px; }
+.fc-bar-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 6px; font-family: var(--font-mono); font-size: 10.8px; }
 .fc-bar-row:last-child { margin-bottom: 0; }
 .fc-bar-code { font-weight: 800; color: #e2e8f0; }
 .fc-bar-track { height: 6px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }
@@ -1015,14 +1052,18 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
 /* ============ Sanal Otomatik İşlem Botu (Paper Trading) ============ */
 .paper-cfg-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  gap: 8px;
-  padding: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+  gap: 10px;
+  padding: 13px 14px;
   background: #0e1118;
   border: 1px solid var(--line);
   border-radius: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+  align-items: end;
 }
-.paper-cfg-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 10.6px; color: var(--text-dim); font-weight: 600; }
-.paper-cfg-grid input, .paper-cfg-grid select { width: 100%; height: 34px; }
-.paper-buy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 2px; }
+.paper-cfg-grid label { display: flex; flex-direction: column; gap: 5px; font-size: 10.8px; color: var(--text-dim); font-weight: 600; }
+.paper-cfg-grid input, .paper-cfg-grid select { width: 100%; height: 36px; padding: 0 10px; }
+.paper-cfg-grid .toggle-chip { flex-direction: row; align-items: center; justify-content: center; height: 36px; gap: 7px; padding: 0 10px; }
+.paper-cfg-grid button { height: 36px; width: 100%; justify-content: center; }
+.paper-buy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 2px 4px; }
+.paper-buy-row input, .paper-buy-row button { height: 34px; }
