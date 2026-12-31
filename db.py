@@ -10,11 +10,21 @@ from datetime import datetime, timezone
 
 import sys
 
-if getattr(sys, "frozen", False):
-    BASE_DIR = os.path.dirname(sys.executable)
+if os.environ.get("PIYASA_DATA_DIR"):
+    DATA_DIR = os.path.abspath(os.environ["PIYASA_DATA_DIR"])
+    BASE_DIR = os.path.dirname(DATA_DIR)
+elif getattr(sys, "frozen", False):
+    exe_dir = os.path.dirname(sys.executable)
+    parent_data = os.path.join(os.path.dirname(exe_dir), "data")
+    if os.path.basename(exe_dir).lower() == "dist" and os.path.isfile(os.path.join(parent_data, "piyasa.db")):
+        BASE_DIR = os.path.dirname(exe_dir)
+        DATA_DIR = parent_data
+    else:
+        BASE_DIR = exe_dir
+        DATA_DIR = os.path.join(exe_dir, "data")
 else:
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+    DATA_DIR = os.path.join(BASE_DIR, "data")
 DB_PATH = os.path.join(DATA_DIR, "piyasa.db")
 
 TR_TRANS = str.maketrans({

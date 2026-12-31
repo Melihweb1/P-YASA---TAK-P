@@ -83,7 +83,20 @@ def _find_free_port(preferred: int = PREFERRED_PORT) -> int:
         return s.getsockname()[1]
 
 
-def _start_local_server() -> tuple[ThreadingHTTPServer, int]:
+def _is_port_live(port: int = PREFERRED_PORT, timeout: float = 0.5) -> bool:
+    try:
+        with socket.create_connection((LOCAL_HOST, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _start_local_server() -> tuple[ThreadingHTTPServer | None, int]:
+    # Sunucu zaten port 8080'de çalışıyorsa (ör. web/mobil sunucusu), ikinci bir
+    # çakışan sunucu açmak yerine doğrudan aynı canlı sunucuya bağlan.
+    if _is_port_live(PREFERRED_PORT):
+        return None, PREFERRED_PORT
+
     init_db()
     sync_catalog(build_catalog())
     meta = get_meta(FILTER_TABS)
@@ -208,17 +221,19 @@ def main() -> None:
         except Exception:
             webview.start(**start_kwargs)
     finally:
-        STOP_EVENT.set()
+        if httpd is not None:
+            STOP_EVENT.set()
         if _TRAY_ICON:
             try:
                 _TRAY_ICON.stop()
             except Exception:
                 pass
-        try:
-            httpd.shutdown()
-            httpd.server_close()
-        except Exception:
-            pass
+        if httpd is not None:
+            try:
+                httpd.shutdown()
+                httpd.server_close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
