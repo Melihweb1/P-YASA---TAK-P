@@ -283,7 +283,6 @@ def run_funds_refresh_async() -> bool:
 
     def _worker():
         try:
-            sync_all_tefas_funds(upsert_funds_bulk_meta, verbose=False)
             refresh_curated_funds(upsert_fund, max_workers=4, verbose=False)
             with STATE_LOCK:
                 REFRESH_STATE["funds_version"] += 1

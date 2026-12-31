@@ -55,11 +55,13 @@ CURATED_FUNDS: list[tuple[str, str, str]] = [
     ("TFF", "TEB Portföy Amerika Teknoloji Yabancı BYF Fon Sepeti", "yabanci_tek"),
     ("OJT", "QNB Portföy Teknoloji Fon Sepeti Fonu", "yabanci_tek"),
     ("YTD", "Yapı Kredi Portföy Yabancı Fon Sepeti Fonu", "yabanci_tek"),
+    ("AES", "Ak Portföy Petrol Yabancı BYF Fon Sepeti Fonu", "yabanci_tek"),
     # Altın & Kıymetli Maden
     ("TCA", "Ziraat Portföy Altın Katılım Fonu", "altin_maden"),
-    ("GGK", "Garanti Portföy Altın Katılım Fonu", "altin_maden"),
+    ("GGK", "Inveo Portföy Altın Fonu", "altin_maden"),
     ("KZL", "Kuveyt Türk Portföy Altın Katılım Fonu", "altin_maden"),
     ("AFO", "Ak Portföy Altın Fonu", "altin_maden"),
+    ("DBA", "Deniz Portföy Altın Fonu", "altin_maden"),
     ("MJG", "Aktif Portföy Gümüş Fon Sepeti Fonu", "altin_maden"),
     # Para Piyasası
     ("PPN", "Nurol Portföy Para Piyasası (TL) Fonu", "para_piyasasi"),
@@ -440,9 +442,7 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
-    from db import init_db, upsert_fund, upsert_funds_bulk_meta
+    from db import init_db, upsert_fund
     init_db()
-    all_summary = sync_all_tefas_funds(upsert_funds_bulk_meta, verbose=True)
-    print("Toplu TEFAS özeti:", all_summary)
     summary = refresh_curated_funds(upsert_fund, max_workers=4, verbose=True)
-    print("Öne çıkan fon güncelleme özeti:", summary)
+    print("Popüler fon güncelleme özeti:", summary)
