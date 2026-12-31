@@ -29,9 +29,11 @@ from crosscheck import run_cross_check
 from db import (
     add_or_update_position,
     compute_analysis_backtest,
+    count_funds,
     create_alarm,
     create_or_update_auth_user,
     delete_alarm,
+    delete_auth_user,
     delete_position,
     delete_session,
     get_asset_analysis,
@@ -39,6 +41,7 @@ from db import (
     get_auth_audit_logs,
     get_auth_user,
     get_cross_checks_summary,
+    get_fund,
     get_latest_analysis_date,
     get_latest_coin_scan,
     get_meta,
@@ -47,6 +50,8 @@ from db import (
     has_auth_user,
     init_db,
     list_alarms,
+    list_auth_users,
+    list_funds,
     list_portfolio_summary,
     log_auth_event,
     query_analysis,
@@ -57,9 +62,21 @@ from db import (
     save_settings,
     set_user_totp,
     sync_catalog,
+    upsert_fund,
+    upsert_funds_bulk_meta,
 )
 from fetcher import run_crypto_fast, run_fetch
+from funds import FUND_CATEGORIES, fetch_fund_live, refresh_curated_funds, sync_all_tefas_funds
 from news import get_news_payload
+from paper_trader import (
+    get_paper_summary,
+    manual_paper_buy,
+    manual_paper_sell,
+    reset_paper_account,
+    run_paper_cycle,
+    run_paper_cycles_for_enabled_users,
+    update_paper_config,
+)
 from security import (
     SESSION_COOKIE_NAME,
     SESSION_TTL_HOURS,
@@ -96,6 +113,7 @@ AUTO_CONFIG = {
     "crypto_interval_sec": 6,
     "crosscheck_interval_sec": 180,
     "coin_scan_interval_sec": 3600,
+    "funds_interval_sec": 3600,
 }
 
 REFRESH_STATE = {
@@ -104,16 +122,19 @@ REFRESH_STATE = {
     "analysis_running": False,
     "crosscheck_running": False,
     "coin_scan_running": False,
+    "funds_running": False,
     "last_result": None,
     "data_version": 1,
     "analysis_version": 1,
     "alarm_version": 1,
     "crosscheck_version": 1,
     "coin_scan_version": 1,
+    "funds_version": 1,
     "next_full_ts": time.time() + AUTO_CONFIG["full_interval_sec"],
     "next_crypto_ts": time.time() + AUTO_CONFIG["crypto_interval_sec"],
     "next_crosscheck_ts": time.time() + 15,
     "next_coin_scan_ts": time.time() + 15,
+    "next_funds_ts": time.time() + 8,
     "last_crypto_at": None,
     "active_port": 8080,
 }
@@ -155,6 +176,7 @@ def get_public_status(last_alert_seq: int = 0) -> dict:
             "analysis_running": REFRESH_STATE["analysis_running"],
             "crosscheck_running": REFRESH_STATE["crosscheck_running"],
             "coin_scan_running": REFRESH_STATE["coin_scan_running"],
+            "funds_running": REFRESH_STATE["funds_running"],
             "last_result": REFRESH_STATE["last_result"],
             "last_crypto_at": REFRESH_STATE["last_crypto_at"],
             "data_version": REFRESH_STATE["data_version"],
@@ -162,6 +184,7 @@ def get_public_status(last_alert_seq: int = 0) -> dict:
             "alarm_version": REFRESH_STATE["alarm_version"],
             "crosscheck_version": REFRESH_STATE["crosscheck_version"],
             "coin_scan_version": REFRESH_STATE["coin_scan_version"],
+            "funds_version": REFRESH_STATE["funds_version"],
             "new_alerts": new_alerts,
             "latest_alert_seq": latest_seq,
             "auto": {
@@ -185,6 +208,7 @@ def run_full_refresh_async(reason: str = "auto") -> bool:
             with REFRESH_LOCK:
                 res = run_fetch(verbose=(reason == "manual"))
             fired = check_alarms()
+            run_paper_cycles_for_enabled_users()
             with STATE_LOCK:
                 REFRESH_STATE["last_result"] = res
                 REFRESH_STATE["data_version"] += 1
@@ -236,6 +260,7 @@ def run_coin_scan_async(notify: bool = True) -> bool:
     def _worker():
         try:
             run_coin_scanner(timeframes=["1h", "1d"], notify=notify, verbose=False)
+            run_paper_cycles_for_enabled_users()
             with STATE_LOCK:
                 REFRESH_STATE["coin_scan_version"] += 1
                 REFRESH_STATE["next_coin_scan_ts"] = time.time() + AUTO_CONFIG["coin_scan_interval_sec"]
@@ -245,6 +270,30 @@ def run_coin_scan_async(notify: bool = True) -> bool:
         finally:
             with STATE_LOCK:
                 REFRESH_STATE["coin_scan_running"] = False
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return True
+
+
+def run_funds_refresh_async() -> bool:
+    with STATE_LOCK:
+        if REFRESH_STATE["funds_running"]:
+            return False
+        REFRESH_STATE["funds_running"] = True
+
+    def _worker():
+        try:
+            sync_all_tefas_funds(upsert_funds_bulk_meta, verbose=False)
+            refresh_curated_funds(upsert_fund, max_workers=4, verbose=False)
+            with STATE_LOCK:
+                REFRESH_STATE["funds_version"] += 1
+                REFRESH_STATE["next_funds_ts"] = time.time() + AUTO_CONFIG["funds_interval_sec"]
+        except Exception:
+            with STATE_LOCK:
+                REFRESH_STATE["next_funds_ts"] = time.time() + 600
+        finally:
+            with STATE_LOCK:
+                REFRESH_STATE["funds_running"] = False
 
     threading.Thread(target=_worker, daemon=True).start()
     return True
@@ -317,10 +366,14 @@ def auto_refresh_loop() -> None:
         should_crypto = False
         should_cc = False
         should_cs = False
+        should_funds = False
 
         with STATE_LOCK:
             if not AUTO_CONFIG["enabled"]:
                 continue
+            if not REFRESH_STATE["funds_running"] and now >= REFRESH_STATE["next_funds_ts"]:
+                should_funds = True
+                REFRESH_STATE["next_funds_ts"] = now + AUTO_CONFIG["funds_interval_sec"]
             if not REFRESH_STATE["coin_scan_running"] and now >= REFRESH_STATE["next_coin_scan_ts"]:
                 should_cs = True
                 REFRESH_STATE["next_coin_scan_ts"] = now + AUTO_CONFIG["coin_scan_interval_sec"]
@@ -339,6 +392,8 @@ def auto_refresh_loop() -> None:
                 should_crypto = True
                 REFRESH_STATE["next_crypto_ts"] = now + AUTO_CONFIG["crypto_interval_sec"]
 
+        if should_funds:
+            run_funds_refresh_async()
         if should_cs:
             run_coin_scan_async(notify=True)
         if should_cc:
@@ -470,6 +525,10 @@ class AppHandler(BaseHTTPRequestHandler):
             return None
         return sess
 
+    def _is_admin(self, sess: dict) -> bool:
+        u = get_auth_user(sess["username"])
+        return bool(u and u.get("role", "admin") == "admin")
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
@@ -478,10 +537,12 @@ class AppHandler(BaseHTTPRequestHandler):
         # Auth status (açık endpoint)
         if path == "/api/auth/status":
             sess = self._get_current_session()
+            user = get_auth_user(sess["username"]) if sess else None
             send_json(self, {
                 "configured": has_auth_user(),
                 "authenticated": bool(sess),
                 "username": sess["username"] if sess else None,
+                "role": (user.get("role", "admin") if user else None),
             })
             return
 
@@ -503,8 +564,10 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         # Tüm diğer /api/* uç noktaları KİMLİK DOĞRULAMALI
-        if not self._require_auth():
+        sess = self._require_auth()
+        if not sess:
             return
+        is_admin = self._is_admin(sess)
 
         if path == "/api/meta":
             meta = get_meta(FILTER_TABS)
@@ -522,8 +585,11 @@ class AppHandler(BaseHTTPRequestHandler):
             meta["coin_scan_version"] = st["coin_scan_version"]
             meta["analysis_date"] = get_latest_analysis_date()
             meta["auto"] = st["auto"]
-            meta["active_alarm_count"] = sum(1 for a in list_alarms() if a.get("active"))
+            meta["active_alarm_count"] = sum(1 for a in list_alarms(owner=sess["username"]) if a.get("active"))
+            meta["funds_count"] = count_funds()
             meta["crosscheck_summary"] = cc["summary"]
+            meta["username"] = sess["username"]
+            meta["role"] = "admin" if is_admin else "user"
             send_json(self, meta)
             return
 
@@ -601,12 +667,68 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/alarms":
-            # Maskeli ayarlar (ham token tarayıcıya ASLA dönmez)
-            send_json(self, {"items": list_alarms(), "settings": get_settings(include_secrets=False)})
+            # Kullanıcı bazlı özel alarmlar; global Telegram ayarları sadece admin'e görünür
+            send_json(self, {
+                "items": list_alarms(owner=sess["username"]),
+                "settings": get_settings(include_secrets=False) if is_admin else {"sound_enabled": True},
+                "is_admin": is_admin,
+            })
             return
 
         if path == "/api/portfolio":
-            send_json(self, list_portfolio_summary())
+            send_json(self, list_portfolio_summary(owner=sess["username"]))
+            return
+
+        if path == "/api/admin/users":
+            if not is_admin:
+                send_json(self, {"error": "Sadece yönetici erişebilir."}, status=403)
+                return
+            send_json(self, {"items": list_auth_users()})
+            return
+
+        if path == "/api/funds":
+            category = qs.get("category", ["all"])[0]
+            search = qs.get("q", [""])[0]
+            sort_by = qs.get("sort", ["investor_count"])[0]
+            sort_dir = qs.get("dir", ["desc"])[0]
+            items = list_funds(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
+            with STATE_LOCK:
+                f_running = REFRESH_STATE["funds_running"]
+                f_ver = REFRESH_STATE["funds_version"]
+            send_json(self, {
+                "categories": FUND_CATEGORIES,
+                "category": category,
+                "q": search,
+                "count": len(items),
+                "total_cached": count_funds(),
+                "running": f_running,
+                "funds_version": f_ver,
+                "items": items,
+            })
+            return
+
+        if path.startswith("/api/funds/"):
+            raw_code = urllib.parse.unquote(path[len("/api/funds/"):]).upper().strip()
+            force_live = qs.get("refresh", ["0"])[0] == "1"
+            fund = None if force_live else get_fund(raw_code)
+            needs_live = (
+                not fund
+                or fund.get("price") is None
+                or not fund.get("allocations")
+            )
+            if needs_live:
+                live = fetch_fund_live(raw_code)
+                if live:
+                    upsert_fund(live)
+                    fund = get_fund(raw_code)
+            if not fund:
+                send_json(self, {"error": f"'{raw_code}' kodlu fon bulunamadı veya veri alınamadı."}, status=404)
+                return
+            send_json(self, {"item": fund})
+            return
+
+        if path == "/api/paper":
+            send_json(self, get_paper_summary(owner=sess["username"]))
             return
 
         if path == "/api/news":
@@ -616,15 +738,19 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
+            if not is_admin:
+                send_json(self, {"error": "Sadece yönetici erişebilir."}, status=403)
+                return
             send_json(self, get_settings(include_secrets=False))
             return
 
         if path == "/api/auth/security-info":
-            user = get_auth_user(sess["username"]) if (sess := self._get_current_session()) else None
+            user = get_auth_user(sess["username"])
             send_json(self, {
-                "username": sess["username"] if sess else None,
+                "username": sess["username"],
+                "role": "admin" if is_admin else "user",
                 "totp_enabled": bool(user and user.get("totp_enabled")),
-                "audit_logs": get_auth_audit_logs(18),
+                "audit_logs": get_auth_audit_logs(18) if is_admin else [],
             })
             return
 
@@ -848,7 +974,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 note = str(body.get("note", ""))
                 if not sym or cond not in ("above", "below", "pct_up", "pct_down"):
                     raise ValueError("Geçersiz alarm parametresi")
-                item = create_alarm(sym, cond, target, note)
+                item = create_alarm(sym, cond, target, note, owner=sess["username"])
                 check_alarms()
                 with STATE_LOCK:
                     REFRESH_STATE["alarm_version"] += 1
@@ -860,7 +986,7 @@ class AppHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/alarms/") and parsed.path.endswith("/reset"):
             try:
                 aid = int(parsed.path[len("/api/alarms/"):-len("/reset")])
-                ok = reset_alarm(aid)
+                ok = reset_alarm(aid, owner=sess["username"])
                 with STATE_LOCK:
                     REFRESH_STATE["alarm_version"] += 1
                 send_json(self, {"ok": ok})
@@ -877,13 +1003,38 @@ class AppHandler(BaseHTTPRequestHandler):
                 note = str(body.get("note", ""))
                 if not sym or qty <= 0 or avg <= 0:
                     raise ValueError("Sembol, adet ve maliyet sıfırdan büyük olmalıdır.")
-                item = add_or_update_position(sym, qty, avg, note)
+                item = add_or_update_position(sym, qty, avg, note, owner=sess["username"])
                 send_json(self, {"item": item}, status=201)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
 
+        if parsed.path == "/api/admin/users":
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Sadece yönetici kullanıcı ekleyebilir."}, status=403)
+                return
+            try:
+                body = read_json_body(self)
+                uname = str(body.get("username", "")).strip().lower()
+                pw = str(body.get("password", ""))
+                if not uname or len(uname) < 2 or not all(ch.isalnum() or ch in ("_", "-") for ch in uname):
+                    send_json(self, {"error": "Geçerli bir kullanıcı adı gir (harf/rakam, min 2 karakter)."}, status=400)
+                    return
+                ok, msg = validate_password_strength(pw)
+                if not ok:
+                    send_json(self, {"error": msg}, status=400)
+                    return
+                create_or_update_auth_user(uname, hash_password(pw), role="user")
+                log_auth_event(sess["username"], ip, "user_add", "ok", f"Yeni kullanıcı: {uname}")
+                send_json(self, {"ok": True, "username": uname}, status=201)
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
         if parsed.path == "/api/settings":
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Sadece yönetici ayarları değiştirebilir."}, status=403)
+                return
             try:
                 body = read_json_body(self)
                 saved = save_settings(body)
@@ -893,6 +1044,9 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/telegram/test":
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Sadece yönetici test edebilir."}, status=403)
+                return
             st = get_settings(include_secrets=True)
             ok, msg = send_telegram_message(st["telegram_token"], st["telegram_chat_id"], "🔔 Piyasa Analiz Takip: Telegram bildirimi doğrulandı!")
             send_json(self, {"ok": ok, "message": msg}, status=200 if ok else 400)
@@ -903,20 +1057,73 @@ class AppHandler(BaseHTTPRequestHandler):
             send_json(self, {"started": started, "running": True}, status=202)
             return
 
+        if parsed.path == "/api/funds/refresh":
+            started = run_funds_refresh_async()
+            send_json(self, {"started": started, "running": True}, status=202)
+            return
+
+        if parsed.path == "/api/paper/config":
+            try:
+                body = read_json_body(self)
+                cfg = update_paper_config(sess["username"], body)
+                send_json(self, {"config": cfg, "summary": get_paper_summary(sess["username"])})
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/paper/run":
+            try:
+                res = run_paper_cycle(sess["username"], force=True)
+                send_json(self, res)
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/paper/buy":
+            try:
+                body = read_json_body(self)
+                sym = str(body.get("symbol", "")).strip().upper()
+                amt = float(body.get("amount_usd", 0))
+                ok, msg = manual_paper_buy(sess["username"], sym, amt)
+                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/paper/sell":
+            try:
+                body = read_json_body(self)
+                sym = str(body.get("symbol", "")).strip().upper()
+                ok, msg = manual_paper_sell(sess["username"], sym)
+                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/paper/reset":
+            try:
+                body = read_json_body(self)
+                cap = float(body.get("initial_cash", 10000))
+                send_json(self, reset_paper_account(sess["username"], cap))
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
         send_json(self, {"error": "Bilinmeyen endpoint"}, status=404)
 
     def do_DELETE(self) -> None:
         if not self._check_csrf():
             send_json(self, {"error": "CSRF doğrulaması başarısız"}, status=403)
             return
-        if not self._require_auth():
+        sess = self._require_auth()
+        if not sess:
             return
 
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path.startswith("/api/alarms/"):
             try:
                 aid = int(parsed.path[len("/api/alarms/"):])
-                ok = delete_alarm(aid)
+                ok = delete_alarm(aid, owner=sess["username"])
                 with STATE_LOCK:
                     REFRESH_STATE["alarm_version"] += 1
                 send_json(self, {"ok": ok})
@@ -927,10 +1134,21 @@ class AppHandler(BaseHTTPRequestHandler):
         if parsed.path.startswith("/api/portfolio/"):
             try:
                 pid = int(parsed.path[len("/api/portfolio/"):])
-                ok = delete_position(pid)
+                ok = delete_position(pid, owner=sess["username"])
                 send_json(self, {"ok": ok})
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path.startswith("/api/admin/users/"):
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Sadece yönetici kullanıcı silebilir."}, status=403)
+                return
+            uname = urllib.parse.unquote(parsed.path[len("/api/admin/users/"):]).strip().lower()
+            ok = delete_auth_user(uname)
+            if ok:
+                log_auth_event(sess["username"], self._client_ip(), "user_del", "ok", f"Silindi: {uname}")
+            send_json(self, {"ok": ok}, status=200 if ok else 400)
             return
 
         send_json(self, {"error": "Bilinmeyen endpoint"}, status=404)

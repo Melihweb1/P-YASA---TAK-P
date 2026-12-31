@@ -18,6 +18,8 @@ python -m PyInstaller `
   --hidden-import "backtest" `
   --hidden-import "coin_scanner" `
   --hidden-import "crosscheck" `
+  --hidden-import "funds" `
+  --hidden-import "paper_trader" `
   --hidden-import "security" `
   desktop_app.py
 

@@ -405,17 +405,48 @@ def run_fetch(verbose: bool = True) -> dict:
                 errors.append(f"{sym}: {err}")
     log_line(f"    {len(yahoo_data)}/{len(yahoo_assets)} varlık alındı.", verbose)
 
-    # USD/TRY, EUR/TRY, GBP/TRY, CHF/TRY kurları (yabancı hisse & coin TRY dönüşümü için)
+    # USD/TRY, EUR/TRY, GBP/TRY, CHF/TRY ve diğer para birimi kurları (yabancı hisse & coin TRY dönüşümü için)
     usd_try_info = yahoo_data.get("USD/TRY")
     usd_try = usd_try_info["price"] if usd_try_info else None
     usd_try_prev = usd_try_info["prev_close"] if usd_try_info else None
+    def _fx_try(pair_sym: str) -> float | None:
+        info = yahoo_data.get(pair_sym)
+        if not info or not info.get("price"):
+            return None
+        if pair_sym in yahoo_cross_symbols:
+            return (usd_try / info["price"]) if usd_try else None
+        return info["price"]
+
     fx_rates_try = {
         "TRY": 1.0,
         "USD": usd_try,
-        "EUR": yahoo_data.get("EUR/TRY", {}).get("price"),
-        "GBP": yahoo_data.get("GBP/TRY", {}).get("price"),
-        "CHF": yahoo_data.get("CHF/TRY", {}).get("price"),
+        "EUR": _fx_try("EUR/TRY"),
+        "GBP": _fx_try("GBP/TRY"),
+        "CHF": _fx_try("CHF/TRY"),
+        "JPY": _fx_try("JPY/TRY"),
+        "AUD": _fx_try("AUD/TRY"),
+        "CAD": _fx_try("CAD/TRY"),
+        "AED": _fx_try("AED/TRY"),
     }
+    # DKK (Novo Nordisk) ve KRW (Samsung) TRY dönüşümü
+    if isinstance(truncgil_data.get("DKK"), dict) and truncgil_data["DKK"].get("Selling"):
+        fx_rates_try["DKK"] = float(truncgil_data["DKK"]["Selling"])
+    elif usd_try:
+        try:
+            dkk_r = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/DKK=X?interval=1d&range=5d", timeout=6)
+            dkk_p = ((dkk_r.get("chart") or {}).get("result") or [{}])[0].get("meta", {}).get("regularMarketPrice")
+            if dkk_p and float(dkk_p) > 0:
+                fx_rates_try["DKK"] = usd_try / float(dkk_p)
+        except Exception:
+            pass
+    if usd_try:
+        try:
+            krw_r = http_get_json("https://query1.finance.yahoo.com/v8/finance/chart/KRW=X?interval=1d&range=5d", timeout=6)
+            krw_p = ((krw_r.get("chart") or {}).get("result") or [{}])[0].get("meta", {}).get("regularMarketPrice")
+            if krw_p and float(krw_p) > 0:
+                fx_rates_try["KRW"] = usd_try / float(krw_p)
+        except Exception:
+            pass
 
     usd_try_by_date: dict[str, float] = {}
     if usd_try_info and usd_try_info.get("sparkline"):
@@ -426,21 +457,42 @@ def run_fetch(verbose: bool = True) -> dict:
     saved_count = 0
 
     with get_conn() as conn:
-        # Yahoo verilerini kaydet (çapraz döviz kurlarını USD/TRY üzerinden hesapla)
+        # Yahoo verilerini kaydet (çapraz döviz kurlarını Truncgil öncelikli + USD/TRY yedekli hesapla)
         for sym, info in yahoo_data.items():
             if sym in yahoo_cross_symbols:
                 if not usd_try or not info["price"]:
                     continue
-                cross_price = usd_try / info["price"]
-                cross_prev = (usd_try_prev / info["prev_close"]) if (usd_try_prev and info.get("prev_close")) else None
-                cross_high = (usd_try / info["day_low"]) if info.get("day_low") else None
-                cross_low = (usd_try / info["day_high"]) if info.get("day_high") else None
                 cross_spark = []
                 for pt in info.get("sparkline") or []:
                     d = pt["date"]
                     if pt["value"]:
                         fx_d = usd_try_by_date.get(d, usd_try)
                         cross_spark.append({"date": d, "value": fx_d / pt["value"]})
+
+                # Yahoo'nun SAR=X / CNY=X önceki kapanışları bazen hatalı olduğundan
+                # Truncgil v4 canlı kur ve değişim yüzdesi mevcutsa onu önceliklendir.
+                base_ccy = sym.split("/")[0].upper()
+                t_fx = truncgil_data.get(base_ccy) if (truncgil_data and base_ccy in ("SAR", "CNY", "NOK", "SEK")) else None
+                if isinstance(t_fx, dict) and t_fx.get("Selling"):
+                    cross_price = float(t_fx["Selling"])
+                    cross_low = float(t_fx.get("Buying") or cross_price)
+                    cross_high = cross_price
+                    cross_prev = None
+                    if t_fx.get("Change") is not None:
+                        try:
+                            c_f = float(t_fx["Change"])
+                            if c_f > -100:
+                                cross_prev = cross_price / (1.0 + (c_f / 100.0))
+                        except (TypeError, ValueError):
+                            cross_prev = None
+                    is_calc = False
+                else:
+                    cross_price = usd_try / info["price"]
+                    cross_prev = (usd_try_prev / info["prev_close"]) if (usd_try_prev and info.get("prev_close")) else None
+                    cross_high = (usd_try / info["day_low"]) if info.get("day_low") else None
+                    cross_low = (usd_try / info["day_high"]) if info.get("day_high") else None
+                    is_calc = True
+
                 upsert_price(
                     conn=conn,
                     symbol=sym,
@@ -452,7 +504,7 @@ def run_fetch(verbose: bool = True) -> dict:
                     volume=None,
                     currency="TRY",
                     sparkline=cross_spark,
-                    is_calculated=True,
+                    is_calculated=is_calc,
                     updated_at=now_iso,
                 )
                 saved_count += 1

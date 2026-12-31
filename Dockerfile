@@ -10,7 +10,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY assets.py db.py security.py fetcher.py analyzer.py coin_scanner.py crosscheck.py alarms.py news.py backtest.py server.py ./
+COPY assets.py db.py security.py fetcher.py funds.py paper_trader.py analyzer.py coin_scanner.py crosscheck.py alarms.py news.py backtest.py server.py ./
 COPY web ./web
 
 RUN mkdir -p /app/data

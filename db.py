@@ -227,14 +227,95 @@ def init_db() -> None:
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS funds (
+                code TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                founder TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT 'degisken',
+                price REAL,
+                total_value REAL,
+                investor_count INTEGER,
+                market_share REAL,
+                management_fee REAL,
+                tax_info TEXT NOT NULL DEFAULT '',
+                buy_valor INTEGER,
+                sell_valor INTEGER,
+                risk_level INTEGER,
+                returns_json TEXT NOT NULL DEFAULT '{}',
+                allocations_json TEXT NOT NULL DEFAULT '[]',
+                holdings_json TEXT NOT NULL DEFAULT '[]',
+                portfolio_date TEXT NOT NULL DEFAULT '',
+                asset_date TEXT NOT NULL DEFAULT '',
+                holdings_date TEXT NOT NULL DEFAULT '',
+                tefas INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_accounts (
+                owner TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                timeframe TEXT NOT NULL DEFAULT '1d',
+                initial_cash REAL NOT NULL DEFAULT 10000,
+                cash REAL NOT NULL DEFAULT 10000,
+                order_size_usd REAL NOT NULL DEFAULT 1000,
+                max_positions INTEGER NOT NULL DEFAULT 5,
+                stop_loss_pct REAL NOT NULL DEFAULT 5,
+                take_profit_pct REAL NOT NULL DEFAULT 10,
+                commission_pct REAL NOT NULL DEFAULT 0.1,
+                daily_loss_limit_pct REAL NOT NULL DEFAULT 8,
+                last_run_at TEXT,
+                last_note TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_positions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                entry_price REAL NOT NULL,
+                cost_usd REAL NOT NULL,
+                fee_paid REAL NOT NULL DEFAULT 0,
+                stop_price REAL,
+                target_price REAL,
+                signal_score REAL,
+                reason TEXT,
+                opened_at TEXT NOT NULL,
+                UNIQUE(owner, symbol)
+            );
+
+            CREATE TABLE IF NOT EXISTS paper_trades (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                side TEXT NOT NULL,
+                quantity REAL NOT NULL,
+                price REAL NOT NULL,
+                gross_usd REAL NOT NULL,
+                fee_usd REAL NOT NULL DEFAULT 0,
+                realized_pnl REAL,
+                reason TEXT,
+                created_at TEXT NOT NULL
+            );
             """
         )
-        # Eski auth_users tablosunda 2FA sütunları yoksa ekle
+        # Eski auth_users tablosunda 2FA ve role sütunları yoksa ekle
         ucols = [r["name"] for r in conn.execute("PRAGMA table_info(auth_users)").fetchall()]
         if "totp_secret_enc" not in ucols:
             conn.execute("ALTER TABLE auth_users ADD COLUMN totp_secret_enc TEXT;")
         if "totp_enabled" not in ucols:
             conn.execute("ALTER TABLE auth_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;")
+        if "role" not in ucols:
+            conn.execute("ALTER TABLE auth_users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin';")
+
+        # Eski portfolio_positions ve alarms tablolarına owner sütunu ekle
+        pcols = [r["name"] for r in conn.execute("PRAGMA table_info(portfolio_positions)").fetchall()]
+        if "owner" not in pcols:
+            conn.execute("ALTER TABLE portfolio_positions ADD COLUMN owner TEXT NOT NULL DEFAULT 'admin';")
+        acols = [r["name"] for r in conn.execute("PRAGMA table_info(alarms)").fetchall()]
+        if "owner" not in acols:
+            conn.execute("ALTER TABLE alarms ADD COLUMN owner TEXT NOT NULL DEFAULT 'admin';")
         # Eski coin_signals tablosu tekil PK(symbol) ise yeni (symbol, timeframe) yapısına yükselt
         pk_cols = [
             r["name"]
@@ -1003,20 +1084,42 @@ def has_auth_user() -> bool:
     return bool(row and row["cnt"] > 0)
 
 
-def create_or_update_auth_user(username: str, password_hash: str) -> None:
+def create_or_update_auth_user(username: str, password_hash: str, role: str = "admin") -> None:
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     uname = (username or "admin").strip().lower()
+    r = "admin" if role == "admin" else "user"
     with get_conn() as conn:
         conn.execute(
             """
-            INSERT INTO auth_users (username, password_hash, created_at, updated_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO auth_users (username, password_hash, role, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(username) DO UPDATE SET
                 password_hash = excluded.password_hash,
                 updated_at = excluded.updated_at
             """,
-            (uname, password_hash, now_iso, now_iso),
+            (uname, password_hash, r, now_iso, now_iso),
         )
+
+
+def list_auth_users() -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT username, role, totp_enabled, created_at, updated_at FROM auth_users ORDER BY role ASC, username ASC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_auth_user(username: str) -> bool:
+    uname = (username or "").strip().lower()
+    with get_conn() as conn:
+        row = conn.execute("SELECT role FROM auth_users WHERE username = ?", (uname,)).fetchone()
+        if not row or row["role"] == "admin":
+            return False
+        conn.execute("DELETE FROM auth_sessions WHERE username = ?", (uname,))
+        conn.execute("DELETE FROM portfolio_positions WHERE owner = ?", (uname,))
+        conn.execute("DELETE FROM alarms WHERE owner = ?", (uname,))
+        cur = conn.execute("DELETE FROM auth_users WHERE username = ?", (uname,))
+    return cur.rowcount > 0
 
 
 def get_auth_user(username: str) -> dict | None:
@@ -1098,49 +1201,73 @@ def get_auth_audit_logs(limit: int = 18) -> list[dict]:
 
 # ---------------- Alarmlar ----------------
 
-def list_alarms() -> list[dict]:
+def list_alarms(owner: str | None = None) -> list[dict]:
     with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT al.*, a.name AS asset_name, a.currency AS asset_currency,
-                   a.primary_category, p.price AS current_price, p.change_pct
-            FROM alarms al
-            LEFT JOIN assets a ON UPPER(al.symbol) = UPPER(a.symbol)
-            LEFT JOIN latest_prices p ON UPPER(al.symbol) = UPPER(p.symbol)
-            ORDER BY al.active DESC, al.id DESC
-            """
-        ).fetchall()
+        if owner:
+            rows = conn.execute(
+                """
+                SELECT al.*, a.name AS asset_name, a.currency AS asset_currency,
+                       a.primary_category, p.price AS current_price, p.change_pct
+                FROM alarms al
+                LEFT JOIN assets a ON UPPER(al.symbol) = UPPER(a.symbol)
+                LEFT JOIN latest_prices p ON UPPER(al.symbol) = UPPER(p.symbol)
+                WHERE al.owner = ?
+                ORDER BY al.active DESC, al.id DESC
+                """,
+                (owner.strip().lower(),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT al.*, a.name AS asset_name, a.currency AS asset_currency,
+                       a.primary_category, p.price AS current_price, p.change_pct
+                FROM alarms al
+                LEFT JOIN assets a ON UPPER(al.symbol) = UPPER(a.symbol)
+                LEFT JOIN latest_prices p ON UPPER(al.symbol) = UPPER(p.symbol)
+                ORDER BY al.active DESC, al.id DESC
+                """
+            ).fetchall()
     return [dict(r) for r in rows]
 
 
-def create_alarm(symbol: str, condition: str, target_value: float, note: str = "") -> dict:
+def create_alarm(symbol: str, condition: str, target_value: float, note: str = "", owner: str = "admin") -> dict:
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     sym = symbol.strip().upper()
+    own = (owner or "admin").strip().lower()
     with get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO alarms (symbol, condition, target_value, note, active, created_at)
-            VALUES (?, ?, ?, ?, 1, ?)
+            INSERT INTO alarms (symbol, condition, target_value, note, active, owner, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?)
             """,
-            (sym, condition, float(target_value), note.strip(), now_iso),
+            (sym, condition, float(target_value), note.strip(), own, now_iso),
         )
         aid = cur.lastrowid
         row = conn.execute("SELECT * FROM alarms WHERE id = ?", (aid,)).fetchone()
     return dict(row)
 
 
-def delete_alarm(alarm_id: int) -> bool:
+def delete_alarm(alarm_id: int, owner: str | None = None) -> bool:
     with get_conn() as conn:
-        cur = conn.execute("DELETE FROM alarms WHERE id = ?", (int(alarm_id),))
+        if owner:
+            cur = conn.execute("DELETE FROM alarms WHERE id = ? AND owner = ?", (int(alarm_id), owner.strip().lower()))
+        else:
+            cur = conn.execute("DELETE FROM alarms WHERE id = ?", (int(alarm_id),))
     return cur.rowcount > 0
 
 
-def reset_alarm(alarm_id: int) -> bool:
+def reset_alarm(alarm_id: int, owner: str | None = None) -> bool:
     with get_conn() as conn:
-        cur = conn.execute(
-            "UPDATE alarms SET active = 1, triggered_at = NULL, triggered_price = NULL WHERE id = ?",
-            (int(alarm_id),),
-        )
+        if owner:
+            cur = conn.execute(
+                "UPDATE alarms SET active = 1, triggered_at = NULL, triggered_price = NULL WHERE id = ? AND owner = ?",
+                (int(alarm_id), owner.strip().lower()),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE alarms SET active = 1, triggered_at = NULL, triggered_price = NULL WHERE id = ?",
+                (int(alarm_id),),
+            )
     return cur.rowcount > 0
 
 
@@ -1154,20 +1281,35 @@ def mark_alarm_triggered(alarm_id: int, price: float, ts_iso: str) -> None:
 
 # ---------------- Portföy & Kâr/Zarar ----------------
 
-def list_portfolio_summary() -> dict:
+def list_portfolio_summary(owner: str | None = None) -> dict:
     usd_try = get_latest_price_value("USD/TRY") or 1.0
     with get_conn() as conn:
-        rows = conn.execute(
-            """
-            SELECT pos.*, a.name AS asset_name, a.primary_category,
-                   p.price AS live_price, p.price_try AS live_price_try,
-                   p.prev_close, p.change_pct, p.currency AS asset_currency
-            FROM portfolio_positions pos
-            LEFT JOIN assets a ON UPPER(pos.symbol) = UPPER(a.symbol)
-            LEFT JOIN latest_prices p ON UPPER(pos.symbol) = UPPER(p.symbol)
-            ORDER BY pos.id DESC
-            """
-        ).fetchall()
+        if owner:
+            rows = conn.execute(
+                """
+                SELECT pos.*, a.name AS asset_name, a.primary_category,
+                       p.price AS live_price, p.price_try AS live_price_try,
+                       p.prev_close, p.change_pct, p.currency AS asset_currency
+                FROM portfolio_positions pos
+                LEFT JOIN assets a ON UPPER(pos.symbol) = UPPER(a.symbol)
+                LEFT JOIN latest_prices p ON UPPER(pos.symbol) = UPPER(p.symbol)
+                WHERE pos.owner = ?
+                ORDER BY pos.id DESC
+                """,
+                (owner.strip().lower(),),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT pos.*, a.name AS asset_name, a.primary_category,
+                       p.price AS live_price, p.price_try AS live_price_try,
+                       p.prev_close, p.change_pct, p.currency AS asset_currency
+                FROM portfolio_positions pos
+                LEFT JOIN assets a ON UPPER(pos.symbol) = UPPER(a.symbol)
+                LEFT JOIN latest_prices p ON UPPER(pos.symbol) = UPPER(p.symbol)
+                ORDER BY pos.id DESC
+                """
+            ).fetchall()
 
     positions = []
     total_value_try = 0.0
@@ -1237,27 +1379,31 @@ def list_portfolio_summary() -> dict:
     }
 
 
-def add_or_update_position(symbol: str, quantity: float, avg_cost: float, note: str = "") -> dict:
+def add_or_update_position(symbol: str, quantity: float, avg_cost: float, note: str = "", owner: str = "admin") -> dict:
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     sym = symbol.strip().upper()
+    own = (owner or "admin").strip().lower()
     with get_conn() as conn:
         asset = conn.execute("SELECT currency FROM assets WHERE UPPER(symbol) = ?", (sym,)).fetchone()
         curr = asset["currency"] if asset else "TRY"
         cur = conn.execute(
             """
-            INSERT INTO portfolio_positions (symbol, quantity, avg_cost, currency, note, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO portfolio_positions (symbol, quantity, avg_cost, currency, note, owner, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (sym, float(quantity), float(avg_cost), curr, note.strip(), now_iso, now_iso),
+            (sym, float(quantity), float(avg_cost), curr, note.strip(), own, now_iso, now_iso),
         )
         pid = cur.lastrowid
         row = conn.execute("SELECT * FROM portfolio_positions WHERE id = ?", (pid,)).fetchone()
     return dict(row)
 
 
-def delete_position(pos_id: int) -> bool:
+def delete_position(pos_id: int, owner: str | None = None) -> bool:
     with get_conn() as conn:
-        cur = conn.execute("DELETE FROM portfolio_positions WHERE id = ?", (int(pos_id),))
+        if owner:
+            cur = conn.execute("DELETE FROM portfolio_positions WHERE id = ? AND owner = ?", (int(pos_id), owner.strip().lower()))
+        else:
+            cur = conn.execute("DELETE FROM portfolio_positions WHERE id = ?", (int(pos_id),))
     return cur.rowcount > 0
 
 
@@ -1477,3 +1623,146 @@ def get_latest_coin_scan(action_filter: str = "all", timeframe: str = "1h") -> d
     if af == "sell":
         filtered.sort(key=lambda x: x["score"])
     return {"summary": summary, "items": filtered}
+
+
+# ---------------- Türk Yatırım Fonları (TEFAS / Fintables) ----------------
+
+def _hydrate_fund_row(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    try:
+        d["returns"] = json.loads(d.pop("returns_json", "{}") or "{}")
+    except Exception:
+        d["returns"] = {}
+    try:
+        d["allocations"] = json.loads(d.pop("allocations_json", "[]") or "[]")
+    except Exception:
+        d["allocations"] = []
+    try:
+        d["holdings"] = json.loads(d.pop("holdings_json", "[]") or "[]")
+    except Exception:
+        d["holdings"] = []
+    return d
+
+
+def upsert_fund(fund: dict) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO funds (
+                code, name, founder, category, price, total_value, investor_count,
+                market_share, management_fee, tax_info, buy_valor, sell_valor,
+                risk_level, returns_json, allocations_json, holdings_json,
+                portfolio_date, asset_date, holdings_date, tefas, updated_at
+            ) VALUES (
+                :code, :name, :founder, :category, :price, :total_value, :investor_count,
+                :market_share, :management_fee, :tax_info, :buy_valor, :sell_valor,
+                :risk_level, :returns_json, :allocations_json, :holdings_json,
+                :portfolio_date, :asset_date, :holdings_date, :tefas, :updated_at
+            )
+            ON CONFLICT(code) DO UPDATE SET
+                name = excluded.name,
+                founder = excluded.founder,
+                category = excluded.category,
+                price = excluded.price,
+                total_value = excluded.total_value,
+                investor_count = excluded.investor_count,
+                market_share = excluded.market_share,
+                management_fee = excluded.management_fee,
+                tax_info = excluded.tax_info,
+                buy_valor = excluded.buy_valor,
+                sell_valor = excluded.sell_valor,
+                risk_level = excluded.risk_level,
+                returns_json = excluded.returns_json,
+                allocations_json = excluded.allocations_json,
+                holdings_json = excluded.holdings_json,
+                portfolio_date = excluded.portfolio_date,
+                asset_date = excluded.asset_date,
+                holdings_date = excluded.holdings_date,
+                tefas = excluded.tefas,
+                updated_at = excluded.updated_at
+            """,
+            fund,
+        )
+
+
+def upsert_funds_bulk_meta(rows: list[dict]) -> None:
+    """Tüm TEFAS listesini ekler/günceller; mevcut zengin detay alanlarını korur."""
+    if not rows:
+        return
+    with get_conn() as conn:
+        conn.executemany(
+            """
+            INSERT INTO funds (
+                code, name, category, returns_json, tefas, updated_at
+            ) VALUES (
+                :code, :name, :category, :returns_json, :tefas, :updated_at
+            )
+            ON CONFLICT(code) DO UPDATE SET
+                name = excluded.name,
+                category = excluded.category,
+                returns_json = excluded.returns_json,
+                tefas = excluded.tefas,
+                updated_at = excluded.updated_at
+            """,
+            rows,
+        )
+
+
+def count_funds() -> int:
+    with get_conn() as conn:
+        row = conn.execute("SELECT COUNT(*) AS cnt FROM funds").fetchone()
+    return int(row["cnt"]) if row else 0
+
+
+def get_fund(code: str) -> dict | None:
+    clean = (code or "").upper().strip()
+    if not clean:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM funds WHERE code = ?", (clean,)).fetchone()
+    return _hydrate_fund_row(row) if row else None
+
+
+def list_funds(category: str = "all", search: str = "", sort_by: str = "investor_count", sort_dir: str = "desc") -> list[dict]:
+    cat = (category or "all").lower().strip()
+    q_norm = normalize_tr(search)
+    with get_conn() as conn:
+        if cat and cat != "all":
+            rows = conn.execute("SELECT * FROM funds WHERE category = ?", (cat,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM funds").fetchall()
+
+    items = [_hydrate_fund_row(r) for r in rows]
+    if q_norm:
+        items = [
+            x for x in items
+            if q_norm in normalize_tr(x["code"])
+            or q_norm in normalize_tr(x["name"])
+            or q_norm in normalize_tr(x.get("founder", ""))
+        ]
+
+    reverse = (sort_dir or "desc").lower() != "asc"
+
+    if sort_by == "code":
+        items.sort(key=lambda x: x.get("code") or "", reverse=reverse)
+    elif sort_by == "price":
+        items.sort(key=lambda x: (1 if x.get("price") is not None else 0, float(x.get("price") or 0)), reverse=reverse)
+    elif sort_by == "total_value":
+        items.sort(key=lambda x: (1 if x.get("total_value") is not None else 0, float(x.get("total_value") or 0)), reverse=reverse)
+    elif sort_by == "ret_1m":
+        items.sort(key=lambda x: (1 if (x.get("returns") or {}).get("1m") is not None else 0, float((x.get("returns") or {}).get("1m") or 0)), reverse=reverse)
+    elif sort_by == "ret_1y":
+        items.sort(key=lambda x: (1 if (x.get("returns") or {}).get("1y") is not None else 0, float((x.get("returns") or {}).get("1y") or 0)), reverse=reverse)
+    elif sort_by == "risk":
+        items.sort(key=lambda x: (1 if x.get("risk_level") is not None else 0, int(x.get("risk_level") or 0)), reverse=reverse)
+    else:
+        # Popüler / detayı hazır fonlar üstte, ardından 1Y getiriye göre
+        items.sort(
+            key=lambda x: (
+                int(x.get("investor_count") or 0),
+                1 if x.get("price") is not None else 0,
+                float((x.get("returns") or {}).get("1y") if (x.get("returns") or {}).get("1y") is not None else -999999),
+            ),
+            reverse=reverse,
+        )
+    return items

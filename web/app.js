@@ -11,12 +11,24 @@
     fav: "Favoriler",
   };
 
+  const FUND_CAT_LABELS = {
+    all: "Fonlar Tümü", hisse: "Hisse Senedi", yabanci_tek: "Teknoloji / Yabancı",
+    altin_maden: "Altın / Maden", para_piyasasi: "Para Piyasası",
+    degisken: "Değişken / Karma", borclanma: "Tahvil / Eurobond",
+    katilim: "Katılım", serbest: "Serbest",
+  };
+
+  const FUND_CMP_COLORS = ["#2962ff", "#26a69a", "#f59e0b"];
   const state = {
     view: "markets",
     tabs: [],
     allAssets: [],
     category: "all", query: "", sortBy: "default", sortDir: "asc",
     fCat: "yabanci", fQuery: "",
+    fundCat: "all", fundQuery: "", fundSortBy: "investor_count", fundSortDir: "desc",
+    fundItems: [], fundLimit: 100,
+    fundCompareCodes: ["MAC", "TI2"],
+    currentFundCode: null, fundsVersion: 0, fundsCount: 0,
     aCategory: "all", aQuery: "", aSignal: "all", aSortBy: "score", aSortDir: "desc",
     coinAction: "all",
     coinTf: "1h",
@@ -52,6 +64,14 @@
     searchInput: document.getElementById("searchInput"),
     clearSearchBtn: document.getElementById("clearSearchBtn"),
     resultCountText: document.getElementById("resultCountText"),
+    marketSearchRow: document.getElementById("marketSearchRow"),
+    marketTableCard: document.getElementById("marketTableCard"),
+    marketFundsControls: document.getElementById("marketFundsControls"),
+    marketFundsTableCard: document.getElementById("marketFundsTableCard"),
+    unifiedFundsCard: document.getElementById("unifiedFundsCard"),
+    unifiedFundsMeta: document.getElementById("unifiedFundsMeta"),
+    unifiedFundsTbody: document.getElementById("unifiedFundsTbody"),
+    jumpToAllFundsBtn: document.getElementById("jumpToAllFundsBtn"),
     marketTbody: document.getElementById("marketTbody"),
     foreignSummaryStrip: document.getElementById("foreignSummaryStrip"),
     foreignRegionBar: document.getElementById("foreignRegionBar"),
@@ -60,6 +80,43 @@
     foreignClearBtn: document.getElementById("foreignClearBtn"),
     foreignCountText: document.getElementById("foreignCountText"),
     foreignTbody: document.getElementById("foreignTbody"),
+    fundsMetaText: document.getElementById("fundsMetaText"),
+    fundsRefreshBtn: document.getElementById("fundsRefreshBtn"),
+    fundsCategoryBar: document.getElementById("fundsCategoryBar"),
+    fundsScopeBadge: document.getElementById("fundsScopeBadge"),
+    fundsSearchInput: document.getElementById("fundsSearchInput"),
+    fundsClearBtn: document.getElementById("fundsClearBtn"),
+    fundLookupBtn: document.getElementById("fundLookupBtn"),
+    fundsCountText: document.getElementById("fundsCountText"),
+    fundsTbody: document.getElementById("fundsTbody"),
+    fundsMoreWrap: document.getElementById("fundsMoreWrap"),
+    fundsMoreBtn: document.getElementById("fundsMoreBtn"),
+    fundModal: document.getElementById("fundModal"),
+    fmCode: document.getElementById("fmCode"),
+    fmCategory: document.getElementById("fmCategory"),
+    fmRiskBadge: document.getElementById("fmRiskBadge"),
+    fmName: document.getElementById("fmName"),
+    fmFounder: document.getElementById("fmFounder"),
+    fmRefreshLiveBtn: document.getElementById("fmRefreshLiveBtn"),
+    fmPrice: document.getElementById("fmPrice"),
+    fmReturnsStrip: document.getElementById("fmReturnsStrip"),
+    fmStatsGrid: document.getElementById("fmStatsGrid"),
+    fmAssetDate: document.getElementById("fmAssetDate"),
+    fmAllocDonut: document.getElementById("fmAllocDonut"),
+    fmAllocBars: document.getElementById("fmAllocBars"),
+    fmHoldingsCard: document.getElementById("fmHoldingsCard"),
+    fmHoldingsDate: document.getElementById("fmHoldingsDate"),
+    fmHoldingsGrid: document.getElementById("fmHoldingsGrid"),
+    fmTaxNote: document.getElementById("fmTaxNote"),
+    fmAddCompareBtn: document.getElementById("fmAddCompareBtn"),
+    openFundCompareBtn: document.getElementById("openFundCompareBtn"),
+    fundCompareBadge: document.getElementById("fundCompareBadge"),
+    fundCompareModal: document.getElementById("fundCompareModal"),
+    fcClearBtn: document.getElementById("fcClearBtn"),
+    fcAddForm: document.getElementById("fcAddForm"),
+    fcCodeInput: document.getElementById("fcCodeInput"),
+    fcSelectedBar: document.getElementById("fcSelectedBar"),
+    fcBody: document.getElementById("fcBody"),
     analysisMetaText: document.getElementById("analysisMetaText"),
     analysisStats: document.getElementById("analysisStats"),
     backtestStrip: document.getElementById("backtestStrip"),
@@ -109,6 +166,13 @@
     totpVerifyInput: document.getElementById("totpVerifyInput"),
     totpEnableBtn: document.getElementById("totpEnableBtn"),
     auditTbody: document.getElementById("auditTbody"),
+    adminSettingsCard: document.getElementById("adminSettingsCard"),
+    auditLogCard: document.getElementById("auditLogCard"),
+    adminUsersCard: document.getElementById("adminUsersCard"),
+    addUserForm: document.getElementById("addUserForm"),
+    newUserName: document.getElementById("newUserName"),
+    newUserPw: document.getElementById("newUserPw"),
+    usersTbody: document.getElementById("usersTbody"),
     backtestForm: document.getElementById("backtestForm"),
     btSymbolSelect: document.getElementById("btSymbolSelect"),
     btStrategySelect: document.getElementById("btStrategySelect"),
@@ -234,11 +298,20 @@
       document.getElementById(`view-${name}`).classList.toggle("hidden", name !== v);
     });
     if (v === "foreign") fetchForeign();
-    else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
+    else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); fetchPaperTrading(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
     else if (v === "portfolio") fetchPortfolio();
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "news") fetchNews();
+  }
+
+  function syncMarketFundsMode() {
+    const isFunds = state.category === "funds";
+    if (el.marketSearchRow) el.marketSearchRow.classList.toggle("hidden", isFunds);
+    if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isFunds);
+    if (el.marketFundsControls) el.marketFundsControls.classList.toggle("hidden", !isFunds);
+    if (el.marketFundsTableCard) el.marketFundsTableCard.classList.toggle("hidden", !isFunds);
+    if (el.unifiedFundsCard && state.category !== "all") el.unifiedFundsCard.classList.add("hidden");
   }
 
   function applyAutoUi(auto, busy = false) {
@@ -287,6 +360,7 @@
     state.analysisVersion = d.analysis_version || state.analysisVersion;
     state.alarmVersion = d.alarm_version || state.alarmVersion;
     state.crosscheckVersion = d.crosscheck_version || state.crosscheckVersion;
+    if (typeof d.funds_count === "number") state.fundsCount = d.funds_count;
     if (el.lastUpdateText) el.lastUpdateText.textContent = fmtTime(d.last_updated);
     if (el.clockBadge && d.last_updated) {
       el.clockBadge.title = `Canlı akış aktif · Son veri güncelleme: ${fmtTime(d.last_updated)}`;
@@ -353,9 +427,22 @@
   }
 
   function renderFilterBars() {
-    const mTabs = [...state.tabs, { id: "fav", label: "★ Favoriler", count: state.favorites.size, placeholder: "Favorilerde ara…" }];
-    el.filterBar.innerHTML = mTabs.map((t) => `<button type="button" class="filter-btn ${t.id === state.category ? "active" : ""}" data-cat="${esc(t.id)}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
-    el.filterBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => { state.category = b.dataset.cat; renderFilterBars(); updateScopes(); fetchAssets(); }));
+    const baseMarketCount = state.tabs.find((t) => t.id === "all")?.count || state.allAssets.length || 203;
+    const grandTotal = baseMarketCount + (state.fundsCount || 0);
+    const mTabs = [
+      ...state.tabs.map((t) => t.id === "all" ? { ...t, label: "Tümü", count: grandTotal } : t),
+      { id: "funds", label: "Fonlar", count: state.fundsCount || 0, placeholder: "Fon kodu veya adı ara…", sepBefore: true },
+      { id: "fav", label: "★ Favoriler", count: state.favorites.size, placeholder: "Favorilerde ara…" },
+    ];
+    el.filterBar.innerHTML = mTabs.map((t) => `${t.sepBefore ? '<span class="filter-sep" aria-hidden="true"></span>' : ""}<button type="button" class="filter-btn ${t.id === state.category ? "active" : ""}" data-cat="${esc(t.id)}" title="${t.id === "all" ? `${baseMarketCount} canlı piyasa + ${state.fundsCount || 0} TEFAS fonu = ${grandTotal}` : (t.id === "funds" ? `TEFAS yatırım fonları (${state.fundsCount || 0} fon)` : "")}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
+    el.filterBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => {
+      state.category = b.dataset.cat;
+      renderFilterBars();
+      updateScopes();
+      syncMarketFundsMode();
+      if (state.category === "funds") fetchFunds();
+      else fetchAssets();
+    }));
 
     el.analysisFilterBar.innerHTML = state.tabs.map((t) => `<button type="button" class="filter-btn ${t.id === state.aCategory ? "active" : ""}" data-cat="${esc(t.id)}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
     el.analysisFilterBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => { state.aCategory = b.dataset.cat; renderFilterBars(); updateScopes(); fetchAnalysis(); }));
@@ -404,24 +491,101 @@
     tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); if (state.view === "foreign") fetchForeign(); else fetchAssets(); }));
   }
 
+  function renderUnifiedFundsSection(fundItems, totalFound, qTrim) {
+    if (!el.unifiedFundsCard || !el.unifiedFundsTbody) return;
+    if (state.category !== "all" || !fundItems.length) {
+      el.unifiedFundsCard.classList.add("hidden");
+      return;
+    }
+    el.unifiedFundsCard.classList.remove("hidden");
+    const shown = fundItems.slice(0, qTrim ? 40 : 12);
+    el.unifiedFundsMeta.textContent = qTrim
+      ? `${totalFound} eşleşen fon${totalFound > shown.length ? ` (ilk ${shown.length} gösteriliyor)` : ""}`
+      : `${totalFound} fondan öne çıkan ${shown.length} tanesi`;
+    el.unifiedFundsTbody.innerHTML = shown.map((f) => {
+      const r1m = f.returns ? f.returns["1m"] : null;
+      const r1y = f.returns ? f.returns["1y"] : null;
+      const rb = riskBadgeInfo(f.risk_level);
+      const catLabel = FUND_CAT_LABELS[f.category] || f.category || "—";
+      const invStr = f.investor_count ? Number(f.investor_count).toLocaleString("tr-TR") : "—";
+      const inCmp = state.fundCompareCodes.includes(f.code);
+      return `<tr class="fund-row" data-fundcode="${esc(f.code)}">
+        <td>
+          <div class="fund-name-cell">
+            <div class="fund-sym-line"><span class="fund-sym">${esc(f.code)}</span></div>
+            <span class="fund-subname" title="${esc(f.name)}">${esc(f.name)}</span>
+          </div>
+        </td>
+        <td class="hide-sm"><span class="fund-cat-pill">${esc(catLabel)}</span></td>
+        <td class="num mono">${fmtFundPrice(f.price)}</td>
+        <td class="num mono ${r1m !== null && r1m !== undefined ? chgCls(r1m) : ""}">${r1m !== null && r1m !== undefined ? fmtPct(r1m) : "—"}</td>
+        <td class="num mono ${r1y !== null && r1y !== undefined ? chgCls(r1y) : ""}">${r1y !== null && r1y !== undefined ? fmtPct(r1y) : "—"}</td>
+        <td class="num mono hide-md">${invStr}</td>
+        <td class="num hide-sm"><span class="fund-risk-badge ${rb.cls}">${rb.label}</span></td>
+        <td class="col-action" style="white-space:nowrap">
+          <button type="button" class="ghost-btn btn-cmp-chip ${inCmp ? "active" : ""}" data-cmpcode="${esc(f.code)}" title="Karşılaştırmaya ekle/çıkar">${inCmp ? "✓" : "⇄"}</button>
+          <button type="button" class="ghost-btn" style="padding:4px 9px;font-size:11px">İncele</button>
+        </td>
+      </tr>`;
+    }).join("");
+    el.unifiedFundsTbody.querySelectorAll(".fund-row").forEach((tr) => {
+      tr.addEventListener("click", (e) => {
+        const cmpBtn = e.target.closest(".btn-cmp-chip");
+        if (cmpBtn) { e.stopPropagation(); toggleFundCompareCode(cmpBtn.dataset.cmpcode); return; }
+        openFundModal(tr.dataset.fundcode, false);
+      });
+    });
+  }
+
   async function fetchAssets() {
     const reqCat = state.category === "fav" ? "all" : state.category;
+    const qTrim = state.query.trim();
     const p = new URLSearchParams({ category: reqCat, q: state.category === "fav" ? "" : state.query, sort: state.sortBy, dir: state.sortDir });
-    const res = await fetch(`/api/assets?${p}`);
-    if (!res.ok) return;
-    let items = (await res.json()).items || [];
+
+    let items = [];
+    let fundItems = [];
+    if (state.category === "all") {
+      const fp = new URLSearchParams({ category: "all", q: qTrim, sort: "investor_count", dir: "desc" });
+      const [resA, resF] = await Promise.all([fetch(`/api/assets?${p}`), fetch(`/api/funds?${fp}`)]);
+      if (!resA.ok) return;
+      items = (await resA.json()).items || [];
+      if (resF.ok) {
+        const fd = await resF.json();
+        fundItems = fd.items || [];
+        if (typeof fd.total_cached === "number" && fd.total_cached !== state.fundsCount) {
+          state.fundsCount = fd.total_cached;
+          renderFilterBars();
+        }
+      }
+    } else {
+      const res = await fetch(`/api/assets?${p}`);
+      if (!res.ok) return;
+      items = (await res.json()).items || [];
+    }
+
     if (state.category === "fav") {
       items = items.filter((it) => state.favorites.has(it.symbol));
       const qn = normTr(state.query);
       if (qn) items = items.filter((it) => qn.split(/\s+/).every((t) => normTr(`${it.symbol} ${it.name}`).includes(t)));
     }
     const label = CAT_LABELS[state.category] || state.category;
-    el.resultCountText.textContent = state.query.trim() ? `${label} · ${items.length} sonuç` : `${items.length} varlık`;
+    if (state.category === "all") {
+      const grand = items.length + fundItems.length;
+      el.resultCountText.textContent = qTrim
+        ? `Tümü · ${grand} sonuç (${items.length} piyasa · ${fundItems.length} fon)`
+        : `${grand} toplam (${items.length} piyasa · ${fundItems.length} fon)`;
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", Boolean(qTrim && items.length === 0 && fundItems.length > 0));
+      renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+    } else {
+      if (el.marketTableCard) el.marketTableCard.classList.remove("hidden");
+      if (el.unifiedFundsCard) el.unifiedFundsCard.classList.add("hidden");
+      el.resultCountText.textContent = qTrim ? `${label} · ${items.length} sonuç` : `${items.length} varlık`;
+    }
     document.querySelectorAll(".data-table th.sortable").forEach((th) => {
       const ind = th.querySelector(".sort-ind");
       if (ind) ind.textContent = th.dataset.sort === state.sortBy ? (state.sortDir === "asc" ? "▲" : "▼") : "";
     });
-    renderAssetRows(el.marketTbody, items, state.query.trim() ? `"${label}" içinde "${state.query.trim()}" bulunamadı` : "Kayıt yok");
+    renderAssetRows(el.marketTbody, items, qTrim ? `"${label}" içinde "${qTrim}" bulunamadı` : "Kayıt yok");
   }
 
   async function fetchForeign() {
@@ -633,7 +797,13 @@
     if (el.totpDisableBtn) el.totpDisableBtn.classList.toggle("hidden", !enabled);
     if (enabled && el.totpSetupBox) el.totpSetupBox.classList.add("hidden");
 
-    const evLabels = { setup: "İlk Kurulum", login: "Giriş", login_2fa: "2FA Giriş", lockout: "IP Kilit", revoke_all: "Tüm Çıkış", "2fa_enable": "2FA Açıldı", "2fa_disable": "2FA Kapandı" };
+    const isAdm = d.role === "admin";
+    if (el.adminSettingsCard) el.adminSettingsCard.classList.toggle("hidden", !isAdm);
+    if (el.auditLogCard) el.auditLogCard.classList.toggle("hidden", !isAdm);
+    if (el.adminUsersCard) el.adminUsersCard.classList.toggle("hidden", !isAdm);
+    if (isAdm) fetchAdminUsers();
+
+    const evLabels = { setup: "İlk Kurulum", login: "Giriş", login_2fa: "2FA Giriş", lockout: "IP Kilit", revoke_all: "Tüm Çıkış", "2fa_enable": "2FA Açıldı", "2fa_disable": "2FA Kapandı", user_add: "Hesap Eklendi", user_del: "Hesap Silindi" };
     el.auditTbody.innerHTML = (d.audit_logs || []).map((l) => `
       <tr>
         <td style="font-size:11px;color:var(--text-dim);white-space:nowrap">${fmtTime(l.created_at)}</td>
@@ -641,6 +811,25 @@
         <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">${esc(l.ip || "—")}</td>
         <td><span class="signal-badge ${l.status === "ok" ? "buy_watch" : "caution"}">${esc(l.status)}</span></td>
       </tr>`).join("") || `<tr><td colspan="4" class="table-message">Henüz kayıt yok.</td></tr>`;
+  }
+
+  async function fetchAdminUsers() {
+    if (!el.usersTbody) return;
+    const res = await fetch("/api/admin/users");
+    if (!res.ok) return;
+    const d = await res.json();
+    el.usersTbody.innerHTML = (d.items || []).map((u) => `
+      <tr>
+        <td><strong>${esc(u.username)}</strong></td>
+        <td><span class="signal-badge ${u.role === "admin" ? "positive" : "neutral"}">${u.role === "admin" ? "Yönetici" : "Kullanıcı"}</span></td>
+        <td>${u.totp_enabled ? "Aktif" : "Kapalı"}</td>
+        <td class="col-action">${u.role === "admin" ? "" : `<button type="button" class="ghost-btn danger" data-del-u="${esc(u.username)}">Sil</button>`}</td>
+      </tr>`).join("");
+    el.usersTbody.querySelectorAll("[data-del-u]").forEach((b) => b.addEventListener("click", async () => {
+      await fetch(`/api/admin/users/${encodeURIComponent(b.dataset.delU)}`, { method: "DELETE" });
+      showToast("Kullanıcı silindi.");
+      fetchAdminUsers();
+    }));
   }
 
   async function runBacktestUi() {
@@ -749,6 +938,538 @@
     }));
   }
 
+  // ============ Yatırım Fonları (TEFAS) & Varlık Dağılımı ============
+  function fmtCompactTry(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    const n = Number(val);
+    if (n >= 1e9) return `${(n / 1e9).toLocaleString("tr-TR", { maximumFractionDigits: 2 })} Mr ₺`;
+    if (n >= 1e6) return `${(n / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} Mn ₺`;
+    if (n >= 1e3) return `${(n / 1e3).toLocaleString("tr-TR", { maximumFractionDigits: 0 })} B ₺`;
+    return `${n.toLocaleString("tr-TR", { maximumFractionDigits: 0 })} ₺`;
+  }
+
+  function fmtFundPrice(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return `${Number(val).toLocaleString("tr-TR", { minimumFractionDigits: 4, maximumFractionDigits: 6 })} ₺`;
+  }
+
+  function riskBadgeInfo(r) {
+    if (r === null || r === undefined) return { cls: "mid", label: "—" };
+    const n = Number(r);
+    if (n <= 2) return { cls: "low", label: `${n}/7` };
+    if (n <= 4) return { cls: "mid", label: `${n}/7` };
+    return { cls: "high", label: `${n}/7` };
+  }
+
+  async function fetchFunds() {
+    if (!el.fundsTbody) return;
+    const params = new URLSearchParams({
+      category: state.fundCat,
+      q: state.fundQuery,
+      sort: state.fundSortBy,
+      dir: state.fundSortDir,
+    });
+    el.fundsScopeBadge.textContent = FUND_CAT_LABELS[state.fundCat] || "Fonlar";
+    const res = await fetch(`/api/funds?${params}`);
+    if (res.status === 401) { window.location.replace("/login.html"); return; }
+    if (!res.ok) return;
+    const d = await res.json();
+    state.fundsVersion = d.funds_version || state.fundsVersion;
+    if (typeof d.total_cached === "number") state.fundsCount = d.total_cached;
+    el.fundsCountText.textContent = `${d.count} fon`;
+    if (d.running) {
+      el.fundsMetaText.textContent = "Fon verileri ve varlık dağılımları arka planda güncelleniyor…";
+    } else if (d.total_cached > 0) {
+      el.fundsMetaText.textContent = `${d.total_cached} kayıtlı fon · Herhangi bir TEFAS fon kodunu yukarıda yazıp canlı inceleyebilirsin · Bilgi amaçlıdır.`;
+    }
+    const items = d.items || [];
+    state.fundItems = items;
+    state.fundLimit = 100;
+    if (!items.length) {
+      if (el.fundsMoreWrap) el.fundsMoreWrap.classList.add("hidden");
+      const hint = state.fundQuery.trim()
+        ? `“${esc(state.fundQuery.trim().toUpperCase())}” listemizde yok. “Kodu Canlı İncele” butonuna basarak canlı çekebilirsin.`
+        : (d.running ? "TEFAS fon verileri çekiliyor, birkaç saniye içinde görünecek…" : "Bu kategoride henüz fon verisi yok.");
+      el.fundsTbody.innerHTML = `<tr><td colspan="9" class="table-message"><div class="empty-state"><span class="empty-title">Sonuç bulunamadı</span><span class="empty-desc">${hint}</span></div></td></tr>`;
+      return;
+    }
+    renderFundsRows();
+  }
+
+  function renderFundsRows() {
+    const items = state.fundItems || [];
+    const shown = items.slice(0, state.fundLimit);
+    el.fundsTbody.innerHTML = shown.map((f) => {
+      const r1m = f.returns ? f.returns["1m"] : null;
+      const r1y = f.returns ? f.returns["1y"] : null;
+      const rb = riskBadgeInfo(f.risk_level);
+      const catLabel = FUND_CAT_LABELS[f.category] || f.category || "—";
+      const invStr = f.investor_count ? Number(f.investor_count).toLocaleString("tr-TR") : "—";
+      const inCmp = state.fundCompareCodes.includes(f.code);
+      return `<tr class="fund-row" data-fundcode="${esc(f.code)}">
+        <td>
+          <div class="fund-name-cell">
+            <div class="fund-sym-line"><span class="fund-sym">${esc(f.code)}</span></div>
+            <span class="fund-subname" title="${esc(f.name)}">${esc(f.name)}</span>
+          </div>
+        </td>
+        <td class="hide-sm"><span class="fund-cat-pill">${esc(catLabel)}</span></td>
+        <td class="num mono">${fmtFundPrice(f.price)}</td>
+        <td class="num mono ${r1m !== null && r1m !== undefined ? chgCls(r1m) : ""}">${r1m !== null && r1m !== undefined ? fmtPct(r1m) : "—"}</td>
+        <td class="num mono ${r1y !== null && r1y !== undefined ? chgCls(r1y) : ""}">${r1y !== null && r1y !== undefined ? fmtPct(r1y) : "—"}</td>
+        <td class="num mono hide-md">${invStr}</td>
+        <td class="num mono hide-lg">${fmtCompactTry(f.total_value)}</td>
+        <td class="num hide-sm"><span class="fund-risk-badge ${rb.cls}">${rb.label}</span></td>
+        <td class="col-action" style="white-space:nowrap">
+          <button type="button" class="ghost-btn btn-cmp-chip ${inCmp ? "active" : ""}" data-cmpcode="${esc(f.code)}" title="Karşılaştırmaya ekle/çıkar">${inCmp ? "✓" : "⇄"}</button>
+          <button type="button" class="ghost-btn btn-inspect-fund" data-fundcode="${esc(f.code)}" style="padding:4px 9px;font-size:11px">İncele</button>
+        </td>
+      </tr>`;
+    }).join("");
+
+    el.fundsTbody.querySelectorAll(".fund-row").forEach((tr) => {
+      tr.addEventListener("click", (e) => {
+        const cmpBtn = e.target.closest(".btn-cmp-chip");
+        if (cmpBtn) { e.stopPropagation(); toggleFundCompareCode(cmpBtn.dataset.cmpcode); return; }
+        openFundModal(tr.dataset.fundcode, false);
+      });
+    });
+
+    const rem = items.length - shown.length;
+    if (el.fundsMoreWrap && el.fundsMoreBtn) {
+      el.fundsMoreWrap.classList.toggle("hidden", rem <= 0);
+      if (rem > 0) {
+        el.fundsMoreBtn.textContent = `Daha Fazla Göster (${rem} fon daha)`;
+      }
+    }
+  }
+
+  function drawFundDonut(allocations, targetCanvas = null, sizePx = 184) {
+    const canvas = targetCanvas || el.fmAllocDonut;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const size = sizePx;
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    canvas.style.width = `${size}px`;
+    canvas.style.height = `${size}px`;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, size, size);
+
+    const cx = size / 2;
+    const cy = size / 2;
+    const outerR = Math.round(size * 0.42);
+    const innerR = Math.round(size * 0.265);
+
+    const total = allocations.reduce((s, x) => s + Number(x.value || 0), 0);
+    if (!allocations.length || total <= 0) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, 0, Math.PI * 2);
+      ctx.arc(cx, cy, innerR, 0, Math.PI * 2, true);
+      ctx.fillStyle = "#232836";
+      ctx.fill();
+      ctx.fillStyle = "#98a0b3";
+      ctx.font = "600 12px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("Veri yok", cx, cy);
+      return;
+    }
+
+    let angle = -Math.PI / 2;
+    allocations.forEach((item, idx) => {
+      const slice = (Number(item.value || 0) / total) * Math.PI * 2;
+      const color = DONUT_COLORS[idx % DONUT_COLORS.length];
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, angle, angle + slice);
+      ctx.arc(cx, cy, innerR, angle + slice, angle, true);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      if (allocations.length > 1) {
+        ctx.strokeStyle = "#0e1118";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      angle += slice;
+    });
+
+    const topItem = allocations[0];
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = `800 ${Math.round(size * 0.098)}px JetBrains Mono, Consolas, monospace`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`%${Number(topItem.value).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}`, cx, cy - Math.round(size * 0.04));
+    ctx.fillStyle = "#98a0b3";
+    ctx.font = `600 ${Math.max(9, Math.round(size * 0.056))}px Inter, sans-serif`;
+    const maxLen = size < 150 ? 12 : 16;
+    const shortLabel = topItem.title.length > maxLen ? topItem.title.slice(0, maxLen - 1) + "…" : topItem.title;
+    ctx.fillText(shortLabel, cx, cy + Math.round(size * 0.068));
+  }
+
+  function updateFundCompareBadge() {
+    const n = state.fundCompareCodes.length;
+    if (el.fundCompareBadge) {
+      el.fundCompareBadge.textContent = String(n);
+      el.fundCompareBadge.classList.toggle("hidden", n === 0);
+    }
+    if (el.fmAddCompareBtn && state.currentFundCode) {
+      const has = state.fundCompareCodes.includes(state.currentFundCode);
+      el.fmAddCompareBtn.textContent = has ? "✓ Karşılaştırmada" : "⇄ Karşılaştır";
+    }
+    document.querySelectorAll(".btn-cmp-chip").forEach((btn) => {
+      const has = state.fundCompareCodes.includes(btn.dataset.cmpcode);
+      btn.classList.toggle("active", has);
+      btn.textContent = has ? "✓" : "⇄";
+    });
+  }
+
+  function toggleFundCompareCode(code, openAfter = false) {
+    const clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").trim();
+    if (!clean) return;
+    const idx = state.fundCompareCodes.indexOf(clean);
+    if (idx >= 0) {
+      state.fundCompareCodes.splice(idx, 1);
+      showToast(`${clean} karşılaştırmadan çıkarıldı.`);
+    } else {
+      if (state.fundCompareCodes.length >= 3) {
+        showToast("En fazla 3 fon karşılaştırabilirsin (önce birini çıkar).");
+        return;
+      }
+      state.fundCompareCodes.push(clean);
+      showToast(`${clean} karşılaştırmaya eklendi (${state.fundCompareCodes.length}/3).`);
+    }
+    updateFundCompareBadge();
+    if (openAfter || (el.fundCompareModal && !el.fundCompareModal.classList.contains("hidden"))) {
+      openFundCompareModal();
+    }
+  }
+
+  async function openFundCompareModal() {
+    if (!el.fundCompareModal) return;
+    el.fundCompareModal.classList.remove("hidden");
+    const codes = [...state.fundCompareCodes];
+
+    el.fcSelectedBar.innerHTML = codes.length
+      ? codes.map((c, i) => `<span class="fc-sel-pill"><span class="fc-sel-dot" style="background:${FUND_CMP_COLORS[i % 3]}"></span>${esc(c)} <button type="button" data-fc-rem="${esc(c)}" title="Çıkar">✕</button></span>`).join("")
+      : `<span style="color:var(--text-dim);font-size:12px">Karşılaştırmak için yukarıdan 2 veya 3 fon kodu ekle (veya hızlı çiftlerden birini seç).</span>`;
+    el.fcSelectedBar.querySelectorAll("[data-fc-rem]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.fundCompareCodes = state.fundCompareCodes.filter((x) => x !== b.dataset.fcRem);
+        updateFundCompareBadge();
+        openFundCompareModal();
+      });
+    });
+
+    if (codes.length === 0) {
+      el.fcBody.innerHTML = "";
+      return;
+    }
+
+    el.fcBody.innerHTML = `<div class="fc-section" style="text-align:center;color:var(--text-dim);padding:26px">${esc(codes.join(" · "))} canlı verileri ve varlık dağılımları yükleniyor…</div>`;
+    const results = await Promise.all(codes.map(async (c) => {
+      try {
+        const res = await fetch(`/api/funds/${encodeURIComponent(c)}`);
+        if (!res.ok) return { code: c, error: "Bulunamadı" };
+        const d = await res.json();
+        return d.item || { code: c, error: "Veri yok" };
+      } catch {
+        return { code: c, error: "Bağlantı hatası" };
+      }
+    }));
+
+    const funds = results.filter((x) => !x.error);
+    const failed = results.filter((x) => x.error);
+    if (!funds.length) {
+      el.fcBody.innerHTML = `<div class="fc-section" style="color:var(--red)">Fon verileri alınamadı: ${failed.map((x) => esc(x.code)).join(", ")}</div>`;
+      return;
+    }
+
+    // 1) Getiri Karşılaştırma Grafiği
+    const periods = [["1m", "1A"], ["3m", "3A"], ["6m", "6A"], ["ytd", "YBB"], ["1y", "1Y"], ["3y", "3Y"], ["5y", "5Y"]];
+    const barsHtml = periods.map(([pk, plbl]) => {
+      const vals = funds.map((f) => (f.returns && f.returns[pk] !== undefined && f.returns[pk] !== null) ? Number(f.returns[pk]) : null);
+      const maxAbs = Math.max(...vals.filter((v) => v !== null).map((v) => Math.abs(v)), 1);
+      const rows = funds.map((f, i) => {
+        const v = vals[i];
+        const col = FUND_CMP_COLORS[i % 3];
+        const w = v !== null ? Math.max(4, Math.min(100, (Math.abs(v) / maxAbs) * 100)) : 0;
+        return `<div class="fc-bar-row">
+          <span class="fc-bar-code" style="color:${col}">${esc(f.code)}</span>
+          <div class="fc-bar-track"><div class="fc-bar-fill" style="width:${w.toFixed(1)}%;background:${col}"></div></div>
+          <span class="fc-bar-val ${v !== null ? chgCls(v) : ""}">${v !== null ? fmtPct(v) : "—"}</span>
+        </div>`;
+      }).join("");
+      return `<div class="fc-period-col"><div class="fc-period-lbl">${plbl}</div>${rows}</div>`;
+    }).join("");
+
+    // 2) Yan Yana Metrik Tablosu (En iyi değerler yeşil vurgulanır)
+    function metricRow(label, getter, formatter, mode = "none") {
+      const rawVals = funds.map(getter);
+      const valid = rawVals.filter((v) => v !== null && v !== undefined && !Number.isNaN(Number(v))).map(Number);
+      let best = null;
+      if (valid.length >= 2) {
+        if (mode === "max") best = Math.max(...valid);
+        else if (mode === "min") best = Math.min(...valid);
+      }
+      const tds = funds.map((f, i) => {
+        const rv = rawVals[i];
+        const isWin = best !== null && rv !== null && rv !== undefined && Math.abs(Number(rv) - best) < 1e-6;
+        return `<td class="num mono ${isWin ? "fc-win" : ""}">${formatter(rv, f)}${isWin ? " ★" : ""}</td>`;
+      }).join("");
+      return `<tr><td style="color:var(--text-muted);font-weight:600">${label}</td>${tds}</tr>`;
+    }
+
+    const headCols = funds.map((f, i) => `<th class="num" style="color:${FUND_CMP_COLORS[i % 3]}">${esc(f.code)}</th>`).join("");
+    const tableHtml = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Metrik</th>${headCols}</tr></thead>
+          <tbody>
+            ${metricRow("Fon Adı", (f) => f.name, (v) => `<span style="font-family:var(--font-ui);font-size:11px;color:var(--text-muted)">${esc((v || "—").slice(0, 34))}${(v || "").length > 34 ? "…" : ""}</span>`)}
+            ${metricRow("Kategori", (f) => FUND_CAT_LABELS[f.category] || f.category || "—", (v) => `<span class="fund-cat-pill">${esc(v)}</span>`)}
+            ${metricRow("Birim Pay Fiyatı", (f) => f.price, (v) => fmtFundPrice(v))}
+            ${metricRow("1A Getiri", (f) => f.returns?.["1m"], (v) => v != null ? fmtPct(v) : "—", "max")}
+            ${metricRow("6A Getiri", (f) => f.returns?.["6m"], (v) => v != null ? fmtPct(v) : "—", "max")}
+            ${metricRow("1Y Getiri", (f) => f.returns?.["1y"], (v) => v != null ? fmtPct(v) : "—", "max")}
+            ${metricRow("3Y Getiri", (f) => f.returns?.["3y"], (v) => v != null ? fmtPct(v) : "—", "max")}
+            ${metricRow("Portföy Büyüklüğü", (f) => f.total_value, (v) => fmtCompactTry(v), "max")}
+            ${metricRow("Yatırımcı Sayısı", (f) => f.investor_count, (v) => v ? Number(v).toLocaleString("tr-TR") : "—", "max")}
+            ${metricRow("Yönetim Ücreti", (f) => f.management_fee, (v) => v != null ? `%${Number(v).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}` : "—", "min")}
+            ${metricRow("Risk Değeri (1–7)", (f) => f.risk_level, (v) => v != null ? `${v}/7` : "—", "min")}
+            ${metricRow("Alış / Satış Valör", (f) => f.sell_valor, (v, f) => (f.buy_valor != null || f.sell_valor != null) ? `T+${f.buy_valor ?? "?"} / T+${f.sell_valor ?? "?"}` : "—", "min")}
+            ${metricRow("Stopaj / Vergi", (f) => f.tax_info, (v) => v ? (v.includes("%0") ? "%0" : v.includes("%17,5") ? "%17,5" : "Standart") : "—")}
+          </tbody>
+        </table>
+      </div>`;
+
+    // 3) Yan Yana Varlık Dağılımı Halka Grafikleri
+    const donutsHtml = funds.map((f, i) => {
+      const allocs = Array.isArray(f.allocations) ? f.allocations : [];
+      const rowsHtml = allocs.slice(0, 6).map((a, ai) => {
+        const col = DONUT_COLORS[ai % DONUT_COLORS.length];
+        return `<div class="fc-mini-alloc-row"><span><i class="alloc-dot" style="background:${col}"></i>${esc(a.title)}</span><strong>%${Number(a.value).toLocaleString("tr-TR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong></div>`;
+      }).join("") || `<span style="font-size:11.5px;color:var(--text-dim)">Dağılım verisi yok</span>`;
+      return `<div class="fc-donut-card">
+        <div class="fc-donut-card-head"><strong style="color:${FUND_CMP_COLORS[i % 3]}">${esc(f.code)}</strong><span>${esc(f.asset_date || "Güncel")}</span></div>
+        <canvas id="fcDonut_${i}" width="136" height="136"></canvas>
+        <div class="fc-mini-alloc">${rowsHtml}</div>
+      </div>`;
+    }).join("");
+
+    el.fcBody.innerHTML = `
+      ${failed.length ? `<div style="margin-bottom:8px;font-size:11.5px;color:var(--amber)">Alınamayan kodlar: ${failed.map((x) => esc(x.code)).join(", ")}</div>` : ""}
+      <div class="fc-section"><h4>Getiri Karşılaştırması</h4><div class="fc-bars-grid">${barsHtml}</div></div>
+      <div class="fc-section"><h4>Temel Metrikler <span style="font-weight:400;color:var(--text-dim);font-size:11px">(★ en avantajlı değer)</span></h4>${tableHtml}</div>
+      <div class="fc-section"><h4>Varlık Dağılımları (Yan Yana)</h4><div class="fc-donuts-grid">${donutsHtml}</div></div>`;
+
+    funds.forEach((f, i) => {
+      const cv = document.getElementById(`fcDonut_${i}`);
+      if (cv) drawFundDonut(Array.isArray(f.allocations) ? f.allocations : [], cv, 136);
+    });
+  }
+
+  async function openFundModal(code, forceRefresh = false) {
+    const clean = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").trim();
+    if (!clean) { showToast("Geçerli bir fon kodu gir (örn: MAC, AFT, TCA)."); return; }
+    state.currentFundCode = clean;
+    el.fundModal.classList.remove("hidden");
+    el.fmCode.textContent = clean;
+    el.fmCategory.textContent = "Yükleniyor…";
+    el.fmRiskBadge.className = "fund-risk-badge mid";
+    el.fmRiskBadge.textContent = "Risk —";
+    el.fmName.textContent = `${clean} fon verisi alınıyor…`;
+    el.fmFounder.textContent = "Lütfen bekleyin";
+    el.fmPrice.textContent = "—";
+    el.fmReturnsStrip.innerHTML = "";
+    el.fmStatsGrid.innerHTML = "";
+    el.fmAllocBars.innerHTML = `<span style="color:var(--text-dim);font-size:12px">Varlık dağılımı yükleniyor…</span>`;
+    el.fmHoldingsCard.classList.add("hidden");
+    el.fmTaxNote.classList.add("hidden");
+
+    const url = `/api/funds/${encodeURIComponent(clean)}${forceRefresh ? "?refresh=1" : ""}`;
+    const res = await fetch(url);
+    if (res.status === 401) { window.location.replace("/login.html"); return; }
+    const d = await res.json().catch(() => ({}));
+    if (!res.ok || !d.item) {
+      el.fmName.textContent = `${clean} bulunamadı`;
+      el.fmFounder.textContent = d.error || "Fon verisi şu an alınamadı.";
+      el.fmAllocBars.innerHTML = `<span style="color:var(--text-dim);font-size:12px">Varlık dağılımı bulunamadı.</span>`;
+      drawFundDonut([]);
+      return;
+    }
+
+    const f = d.item;
+    const rb = riskBadgeInfo(f.risk_level);
+    el.fmCode.textContent = f.code;
+    el.fmCategory.textContent = FUND_CAT_LABELS[f.category] || f.category || "Fon";
+    el.fmRiskBadge.className = `fund-risk-badge ${rb.cls}`;
+    el.fmRiskBadge.textContent = `Risk ${rb.label}`;
+    el.fmName.textContent = f.name;
+    el.fmFounder.textContent = f.founder || "—";
+    el.fmPrice.textContent = fmtFundPrice(f.price);
+
+    const retOrder = [
+      ["1m", "1A"], ["3m", "3A"], ["6m", "6A"], ["ytd", "YBB"],
+      ["1y", "1Y"], ["3y", "3Y"], ["5y", "5Y"],
+    ];
+    el.fmReturnsStrip.innerHTML = retOrder
+      .filter(([k]) => f.returns && f.returns[k] !== undefined && f.returns[k] !== null)
+      .map(([k, lbl]) => {
+        const v = Number(f.returns[k]);
+        return `<div class="fund-ret-chip"><span>${lbl}</span><strong class="${chgCls(v)}">${fmtPct(v)}</strong></div>`;
+      }).join("");
+
+    const buyV = f.buy_valor !== null && f.buy_valor !== undefined ? `T+${f.buy_valor}` : "—";
+    const sellV = f.sell_valor !== null && f.sell_valor !== undefined ? `T+${f.sell_valor}` : "—";
+    el.fmStatsGrid.innerHTML = [
+      ["Portföy Büyüklüğü", fmtCompactTry(f.total_value)],
+      ["Yatırımcı Sayısı", f.investor_count ? Number(f.investor_count).toLocaleString("tr-TR") : "—"],
+      ["Kategori Pazar Payı", f.market_share !== null && f.market_share !== undefined ? `%${Number(f.market_share).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}` : "—"],
+      ["Yönetim Ücreti", f.management_fee !== null && f.management_fee !== undefined ? `%${Number(f.management_fee).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}` : "—"],
+      ["Alış / Satış Valör", `${buyV} / ${sellV}`],
+      ["TEFAS İşlem", f.tefas ? "Açık" : "Kapalı"],
+    ].map(([k, v]) => `<div class="fund-stat-box"><span>${k}</span><strong>${esc(v)}</strong></div>`).join("");
+
+    const allocs = Array.isArray(f.allocations) ? f.allocations : [];
+    el.fmAssetDate.textContent = f.asset_date ? `Tarih: ${f.asset_date}` : "Güncel dağılım";
+    drawFundDonut(allocs);
+    if (!allocs.length) {
+      el.fmAllocBars.innerHTML = `<span style="color:var(--text-dim);font-size:12px">Bu fon için varlık dağılımı verisi yayınlanmamış.</span>`;
+    } else {
+      el.fmAllocBars.innerHTML = allocs.map((a, idx) => {
+        const col = DONUT_COLORS[idx % DONUT_COLORS.length];
+        const pctVal = Math.max(0, Math.min(100, Number(a.value || 0)));
+        return `<div class="alloc-bar-item">
+          <div class="alloc-bar-top">
+            <span class="alloc-label"><span class="alloc-dot" style="background:${col}"></span>${esc(a.title)}</span>
+            <span class="alloc-pct">%${Number(a.value).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+          </div>
+          <div class="alloc-track"><div class="alloc-fill" style="width:${pctVal.toFixed(2)}%;background:${col}"></div></div>
+        </div>`;
+      }).join("");
+    }
+
+    const holdings = Array.isArray(f.holdings) ? f.holdings : [];
+    if (holdings.length > 0) {
+      el.fmHoldingsCard.classList.remove("hidden");
+      el.fmHoldingsDate.textContent = f.holdings_date ? `Rapor: ${f.holdings_date}` : "";
+      const maxW = Math.max(...holdings.map((h) => Number(h.weight || 0)), 1);
+      el.fmHoldingsGrid.innerHTML = holdings.slice(0, 18).map((h) => {
+        const w = Number(h.weight || 0);
+        return `<div class="holding-chip">
+          <div class="holding-top"><strong>${esc(h.code)}</strong><span>%${w.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}</span></div>
+          <div class="holding-track"><div class="holding-fill" style="width:${Math.min(100, (w / maxW) * 100).toFixed(1)}%"></div></div>
+        </div>`;
+      }).join("");
+    } else {
+      el.fmHoldingsCard.classList.add("hidden");
+    }
+
+    if (f.tax_info) {
+      el.fmTaxNote.textContent = `Vergi / Stopaj: ${f.tax_info}`;
+      el.fmTaxNote.classList.remove("hidden");
+    } else {
+      el.fmTaxNote.classList.add("hidden");
+    }
+
+    if (state.view === "markets" && state.category === "funds" && forceRefresh) fetchFunds();
+    updateFundCompareBadge();
+  }
+
+  function fmtUsd(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    return `$${Number(val).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  async function fetchPaperTrading() {
+    const kpiEl = document.getElementById("paperKpis");
+    const posEl = document.getElementById("paperPositionsTbody");
+    const trdEl = document.getElementById("paperTradesTbody");
+    if (!kpiEl || !posEl || !trdEl) return;
+    try {
+      const res = await fetch("/api/paper");
+      if (!res.ok) return;
+      renderPaperTrading(await res.json());
+    } catch {}
+  }
+
+  function renderPaperTrading(d) {
+    if (!d || !d.config || !d.kpis) return;
+    const cfg = d.config;
+    const k = d.kpis;
+    const badge = document.getElementById("paperStatusBadge");
+    if (badge) {
+      badge.className = `btc-regime ${cfg.enabled ? "buy" : "neutral"}`;
+      badge.textContent = cfg.enabled ? `AKTİF (${String(cfg.timeframe).toUpperCase()})` : "DURAKLATILDI";
+    }
+    const meta = document.getElementById("paperMetaText");
+    if (meta) {
+      const t = cfg.last_run_at ? `Son kontrol: ${fmtTime(cfg.last_run_at)} · ` : "";
+      meta.textContent = `${t}${cfg.last_note || "Gerçek para kullanmaz."} · Komisyon: %${cfg.commission_pct}`;
+    }
+    const setVal = (id, v) => { const n = document.getElementById(id); if (n) n.value = v; };
+    const enEl = document.getElementById("paperEnabled");
+    if (enEl) enEl.checked = Boolean(cfg.enabled);
+    setVal("paperTf", cfg.timeframe || "1d");
+    setVal("paperOrderSize", cfg.order_size_usd);
+    setVal("paperMaxPos", cfg.max_positions);
+    setVal("paperSlPct", cfg.stop_loss_pct);
+    setVal("paperTpPct", cfg.take_profit_pct);
+    setVal("paperDllPct", cfg.daily_loss_limit_pct);
+
+    const kpiEl = document.getElementById("paperKpis");
+    if (kpiEl) {
+      kpiEl.innerHTML = [
+        ["Toplam Sanal Portföy", fmtUsd(k.total_equity), `Başlangıç: ${fmtUsd(k.initial_cash)}`, ""],
+        ["Nakit / Açık Pozisyon", fmtUsd(k.cash), `Pozisyon: ${fmtUsd(k.positions_value)}`, ""],
+        ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtUsd(k.net_pnl)}`, fmtPct(k.net_pnl_pct), chgCls(k.net_pnl)],
+        ["Kazanma Oranı", `%${k.win_rate_pct}`, `${k.win_trades}/${k.closed_trades} işlem · Kom.: ${fmtUsd(k.total_fees)}`, ""],
+      ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
+    }
+
+    const posEl = document.getElementById("paperPositionsTbody");
+    const positions = d.positions || [];
+    if (!positions.length) {
+      posEl.innerHTML = `<tr><td colspan="5" class="table-message" style="padding:18px;font-size:12px">Açık sanal pozisyon yok.</td></tr>`;
+    } else {
+      posEl.innerHTML = positions.map((p) => `<tr>
+        <td><strong>${esc(p.symbol)}</strong><div style="font-size:10px;color:var(--text-dim)">${fmtUsd(p.cost_usd)}</div></td>
+        <td class="num mono">${fmtPrice(p.entry_price, "USD")}<div style="font-size:10.5px;color:#cbd5e1">${fmtPrice(p.live_price, "USD")}</div></td>
+        <td class="num mono" style="font-size:10.8px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span> / <span style="color:var(--green-bright)">${fmtPrice(p.target_price, "USD")}</span></td>
+        <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtUsd(p.unrealized_pnl)}<div style="font-size:10px">${fmtPct(p.unrealized_pct)}</div></td>
+        <td class="col-action"><button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:3px 8px;font-size:11px">Kapat</button></td>
+      </tr>`).join("");
+      posEl.querySelectorAll(".btn-paper-close").forEach((b) => b.addEventListener("click", async () => {
+        const res = await fetch("/api/paper/sell", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: b.dataset.psym }) });
+        const jd = await res.json().catch(() => ({}));
+        showToast(jd.message || jd.error || "İşlem tamamlandı.");
+        if (jd.summary) renderPaperTrading(jd.summary);
+      }));
+    }
+
+    const trdEl = document.getElementById("paperTradesTbody");
+    const trades = d.trades || [];
+    if (!trades.length) {
+      trdEl.innerHTML = `<tr><td colspan="5" class="table-message" style="padding:18px;font-size:12px">Henüz sanal işlem yapılmadı.</td></tr>`;
+    } else {
+      trdEl.innerHTML = trades.map((t) => {
+        const isBuy = t.side === "BUY";
+        const pnlTxt = t.realized_pnl !== null && t.realized_pnl !== undefined
+          ? `<span class="${chgCls(t.realized_pnl)}">${t.realized_pnl >= 0 ? "+" : ""}${fmtUsd(t.realized_pnl)}</span>`
+          : `<span style="color:var(--text-dim)">—</span>`;
+        return `<tr>
+          <td><span class="signal-badge ${isBuy ? "buy" : "sell"}">${isBuy ? "AL" : "SAT"}</span></td>
+          <td><strong>${esc(t.symbol)}</strong></td>
+          <td class="num mono">${fmtPrice(t.price, "USD")}</td>
+          <td class="num mono">${pnlTxt}</td>
+          <td style="font-size:10.8px;color:var(--text-muted)">${esc(t.reason || "—")}</td>
+        </tr>`;
+      }).join("");
+    }
+  }
+
   function updateLiveClock() {
     if (!el.liveClockTime || !el.liveClockDate) return;
     const now = new Date();
@@ -798,7 +1519,7 @@
         if (st.data_version && st.data_version !== state.dataVersion) {
           state.dataVersion = st.data_version;
           await Promise.all([fetchMeta(), fetchSummaryStrip()]);
-          if (state.view === "markets") await fetchAssets();
+          if (state.view === "markets" && state.category !== "funds") await fetchAssets();
           else if (state.view === "foreign") await fetchForeign();
           else if (state.view === "portfolio") await fetchPortfolio();
         }
@@ -809,6 +1530,10 @@
         if (st.coin_scan_version && st.coin_scan_version !== state.coinScanVersion) {
           state.coinScanVersion = st.coin_scan_version;
           if (state.view === "analysis") await fetchCoinSignals();
+        }
+        if (st.funds_version && st.funds_version !== state.fundsVersion) {
+          state.fundsVersion = st.funds_version;
+          if (state.view === "markets" && state.category === "funds") await fetchFunds();
         }
       } catch {}
     }, 3000);
@@ -824,7 +1549,95 @@
     setTimeout(openVerifyModal, 2200);
   });
   document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => document.getElementById(b.dataset.close).classList.add("hidden")));
-  [el.verifyModal, el.mobileModal].filter(Boolean).forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.classList.add("hidden"); }));
+  [el.verifyModal, el.mobileModal, el.fundModal, el.fundCompareModal].filter(Boolean).forEach((m) => m.addEventListener("click", (e) => { if (e.target === m) m.classList.add("hidden"); }));
+
+  if (el.openFundCompareBtn) el.openFundCompareBtn.addEventListener("click", openFundCompareModal);
+  const openCmp2 = document.getElementById("openFundCompareBtn2");
+  if (openCmp2) openCmp2.addEventListener("click", openFundCompareModal);
+  if (el.fmAddCompareBtn) el.fmAddCompareBtn.addEventListener("click", () => {
+    if (state.currentFundCode) toggleFundCompareCode(state.currentFundCode, false);
+  });
+  if (el.fcClearBtn) el.fcClearBtn.addEventListener("click", () => {
+    state.fundCompareCodes = [];
+    updateFundCompareBadge();
+    openFundCompareModal();
+  });
+  if (el.fcAddForm) el.fcAddForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const code = (el.fcCodeInput.value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").trim();
+    if (!code) return;
+    if (state.fundCompareCodes.includes(code)) { showToast(`${code} zaten listede.`); return; }
+    if (state.fundCompareCodes.length >= 3) { showToast("En fazla 3 fon karşılaştırabilirsin."); return; }
+    state.fundCompareCodes.push(code);
+    el.fcCodeInput.value = "";
+    updateFundCompareBadge();
+    openFundCompareModal();
+  });
+  document.querySelectorAll(".fc-preset-btn").forEach((b) => b.addEventListener("click", () => {
+    state.fundCompareCodes = b.dataset.pair.split(",").filter(Boolean).slice(0, 3);
+    updateFundCompareBadge();
+    openFundCompareModal();
+  }));
+
+  if (el.fundsCategoryBar) el.fundsCategoryBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => {
+    el.fundsCategoryBar.querySelectorAll(".filter-btn").forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    state.fundCat = b.dataset.fundcat;
+    fetchFunds();
+  }));
+  let fundDeb = null;
+  if (el.fundsSearchInput) {
+    el.fundsSearchInput.addEventListener("input", (e) => {
+      state.fundQuery = e.target.value;
+      el.fundsClearBtn.classList.toggle("hidden", !state.fundQuery);
+      clearTimeout(fundDeb);
+      fundDeb = setTimeout(fetchFunds, 120);
+    });
+    el.fundsSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && state.fundQuery.trim().length >= 2) {
+        openFundModal(state.fundQuery.trim(), false);
+      }
+    });
+  }
+  if (el.fundsClearBtn) el.fundsClearBtn.addEventListener("click", () => {
+    state.fundQuery = ""; el.fundsSearchInput.value = ""; el.fundsClearBtn.classList.add("hidden"); fetchFunds();
+  });
+  if (el.fundLookupBtn) el.fundLookupBtn.addEventListener("click", () => {
+    const q = (el.fundsSearchInput.value || "").trim().toUpperCase();
+    if (!q) { showToast("Örnek fon kodu gir: MAC, AFT, TCA, PPN, TI2…"); el.fundsSearchInput.focus(); return; }
+    openFundModal(q, false);
+  });
+  if (el.fmRefreshLiveBtn) el.fmRefreshLiveBtn.addEventListener("click", () => {
+    if (state.currentFundCode) openFundModal(state.currentFundCode, true);
+  });
+  if (el.fundsRefreshBtn) el.fundsRefreshBtn.addEventListener("click", async () => {
+    showToast("Fon listesi güncelleniyor…");
+    await fetch("/api/funds/refresh", { method: "POST" });
+    setTimeout(fetchFunds, 2500);
+  });
+  if (el.jumpToAllFundsBtn) el.jumpToAllFundsBtn.addEventListener("click", () => {
+    const q = (state.query || "").trim();
+    state.category = "funds";
+    if (q) {
+      state.fundQuery = q;
+      el.fundsSearchInput.value = q;
+      el.fundsClearBtn.classList.remove("hidden");
+    }
+    renderFilterBars();
+    updateScopes();
+    syncMarketFundsMode();
+    fetchFunds();
+  });
+  if (el.fundsMoreBtn) el.fundsMoreBtn.addEventListener("click", () => {
+    state.fundLimit += 100;
+    renderFundsRows();
+  });
+  document.querySelectorAll(".data-table th.sortable-f").forEach((th) => th.addEventListener("click", () => {
+    const c = th.dataset.sort;
+    state.fundSortDir = state.fundSortBy === c ? (state.fundSortDir === "asc" ? "desc" : "asc") : (c === "code" ? "asc" : "desc");
+    state.fundSortBy = c;
+    fetchFunds();
+  }));
 
   if (el.autoIntervalSelect) el.autoIntervalSelect.addEventListener("change", async (e) => {
     const num = Number(e.target.value);
@@ -934,15 +1747,80 @@
   });
   if (el.backtestForm) el.backtestForm.addEventListener("submit", (e) => { e.preventDefault(); runBacktestUi(); });
 
+  const paperCfgForm = document.getElementById("paperConfigForm");
+  if (paperCfgForm) paperCfgForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await fetch("/api/paper/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: Boolean(document.getElementById("paperEnabled")?.checked),
+        timeframe: document.getElementById("paperTf")?.value || "1d",
+        order_size_usd: Number(document.getElementById("paperOrderSize")?.value || 1000),
+        max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
+        stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 5),
+        take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 10),
+        daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+      }),
+    });
+    const jd = await res.json().catch(() => ({}));
+    if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ayarları kaydedildi."); }
+    else showToast(jd.error || "Kaydedilemedi.");
+  });
+
+  const paperRunBtn = document.getElementById("paperRunBtn");
+  if (paperRunBtn) paperRunBtn.addEventListener("click", async () => {
+    const res = await fetch("/api/paper/run", { method: "POST" });
+    const jd = await res.json().catch(() => ({}));
+    if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast(jd.note || "Sinyal turu tamamlandı."); }
+    else showToast(jd.error || "Çalıştırılamadı.");
+  });
+
+  const paperResetBtn = document.getElementById("paperResetBtn");
+  if (paperResetBtn) paperResetBtn.addEventListener("click", async () => {
+    if (!confirm("Sanal portföy $10.000 olarak sıfırlansın mı?")) return;
+    const res = await fetch("/api/paper/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initial_cash: 10000 }) });
+    const jd = await res.json().catch(() => ({}));
+    if (res.ok) { renderPaperTrading(jd); showToast("Sanal hesap $10.000 olarak sıfırlandı."); }
+  });
+
+  const paperBuyForm = document.getElementById("paperBuyForm");
+  if (paperBuyForm) paperBuyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const sym = (document.getElementById("paperBuySym")?.value || "").trim().toUpperCase();
+    const amt = Number(document.getElementById("paperBuyAmt")?.value || 1000);
+    if (!sym) { showToast("Bir coin sembolü gir (örn: BTC, ETH)."); return; }
+    const res = await fetch("/api/paper/buy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: sym, amount_usd: amt }) });
+    const jd = await res.json().catch(() => ({}));
+    showToast(jd.message || jd.error || "İşlem başarısız.");
+    if (jd.summary) renderPaperTrading(jd.summary);
+    if (res.ok && document.getElementById("paperBuySym")) document.getElementById("paperBuySym").value = "";
+  });
+  if (el.addUserForm) el.addUserForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const res = await fetch("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: el.newUserName.value.trim(), password: el.newUserPw.value }),
+    });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok) { el.newUserName.value = ""; el.newUserPw.value = ""; showToast(`${d.username} hesabı oluşturuldu!`); fetchAdminUsers(); }
+    else showToast(d.error || "Hesap oluşturulamadı.");
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       el.verifyModal.classList.add("hidden");
       el.mobileModal.classList.add("hidden");
-      if (state.view === "markets" && state.query) { state.query = ""; el.searchInput.value = ""; el.clearSearchBtn.classList.add("hidden"); fetchAssets(); }
+      if (el.fundModal) el.fundModal.classList.add("hidden");
+      if (el.fundCompareModal) el.fundCompareModal.classList.add("hidden");
+      if (state.view === "markets" && state.category === "funds" && state.fundQuery) { state.fundQuery = ""; el.fundsSearchInput.value = ""; el.fundsClearBtn.classList.add("hidden"); fetchFunds(); }
+      else if (state.view === "markets" && state.query) { state.query = ""; el.searchInput.value = ""; el.clearSearchBtn.classList.add("hidden"); fetchAssets(); }
       else if (state.view === "foreign" && state.fQuery) { state.fQuery = ""; el.foreignSearchInput.value = ""; el.foreignClearBtn.classList.add("hidden"); fetchForeign(); }
       else if (state.view === "analysis" && state.aQuery) { state.aQuery = ""; el.analysisSearchInput.value = ""; el.analysisClearBtn.classList.add("hidden"); fetchAnalysis(); }
     } else if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
-      if (state.view === "markets") { e.preventDefault(); el.searchInput.focus(); }
+      if (state.view === "markets" && state.category === "funds") { e.preventDefault(); el.fundsSearchInput.focus(); }
+      else if (state.view === "markets") { e.preventDefault(); el.searchInput.focus(); }
       else if (state.view === "foreign") { e.preventDefault(); el.foreignSearchInput.focus(); }
       else if (state.view === "analysis") { e.preventDefault(); el.analysisSearchInput.focus(); }
     }
@@ -960,6 +1838,7 @@
 
   async function init() {
     await fetchMeta();
+    updateFundCompareBadge();
     await Promise.all([fetchSummaryStrip(), fetchAssets(), fetchCoinSignals()]);
     startLiveLoops();
   }

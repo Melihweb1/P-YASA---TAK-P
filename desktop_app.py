@@ -48,6 +48,27 @@ STORAGE_DIR = os.path.join(DATA_DIR, "webview_storage")
 
 _QUITTING = False
 _TRAY_ICON = None
+_MUTEX_HANDLE = None
+
+
+def _acquire_single_instance_lock() -> bool:
+    """Windows Named Mutex ile aynı anda birden fazla desktop_app.py çalışmasını engeller."""
+    global _MUTEX_HANDLE
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.CreateMutexW(None, False, "Local\\PiyasaAnalizTakip_SingleInstance_v1")
+        if not handle:
+            return True
+        if kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+            kernel32.CloseHandle(handle)
+            return False
+        _MUTEX_HANDLE = handle
+        return True
+    except Exception:
+        return True
 
 
 def _find_free_port(preferred: int = PREFERRED_PORT) -> int:
@@ -88,6 +109,18 @@ def _wait_ready(port: int, timeout: float = 5.0) -> None:
 
 def main() -> None:
     global _QUITTING, _TRAY_ICON
+    if not _acquire_single_instance_lock():
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                "Piyasa Analiz Takip zaten çalışıyor.\nSistem tepsisindeki (saatin yanı) simgeden açabilirsin.",
+                "Piyasa Analiz Takip",
+                0x40,
+            )
+        except Exception:
+            pass
+        return
     os.makedirs(STORAGE_DIR, exist_ok=True)
     STOP_EVENT.clear()
 

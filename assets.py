@@ -172,15 +172,15 @@ FX_LIST = [
     ("EUR/TRY", "Euro", "EURTRY=X", "euro eur avro doviz"),
     ("GBP/TRY", "İngiliz Sterlini", "GBPTRY=X", "sterlin gbp ingiliz sterlini pound doviz"),
     ("CHF/TRY", "İsviçre Frangı", "CHFTRY=X", "frank chf isvicre frangi doviz"),
-    ("CAD/TRY", "Kanada Doları", "CADTRY=X", "kanada dolari cad doviz"),
-    ("AUD/TRY", "Avustralya Doları", "AUDTRY=X", "avustralya dolari aud doviz"),
-    ("JPY/TRY", "Japon Yeni", "JPYTRY=X", "japon yeni jpy yen doviz"),
-    ("AED/TRY", "BAE Dirhemi", "AEDTRY=X", "dirhem aed bae dubai doviz"),
     ("EUR/USD", "Euro / Dolar Paritesi", "EURUSD=X", "eurusd parite euro dolar doviz"),
 ]
 
-# USD çapraz kur üzerinden TRY'ye çevrilen dövizler (Yahoo: USD/XXX)
+# USD çapraz kur üzerinden TRY'ye çevrilen dövizler (Yahoo: USD/XXX — tam 66+ günlük OHLC mum geçmişi!)
 FX_CROSS_LIST = [
+    ("CAD/TRY", "Kanada Doları", "CAD=X", "kanada dolari cad doviz"),
+    ("AUD/TRY", "Avustralya Doları", "AUD=X", "avustralya dolari aud doviz"),
+    ("JPY/TRY", "Japon Yeni", "JPY=X", "japon yeni jpy yen doviz"),
+    ("AED/TRY", "BAE Dirhemi", "AED=X", "dirhem aed bae dubai doviz"),
     ("SAR/TRY", "Suudi Riyali", "SAR=X", "riyal sar suudi riyali doviz"),
     ("CNY/TRY", "Çin Yuanı", "CNY=X", "yuan cny cin yuani doviz"),
     ("NOK/TRY", "Norveç Kronu", "NOK=X", "norvec kronu nok doviz"),
