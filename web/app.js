@@ -40,6 +40,7 @@
     autoEnabled: true, nextFullInSec: null, fullIntervalSec: 60,
     favorites: loadFavorites(),
     livePollTimer: null, countdownTimer: null, paperLiveTimer: null, paperFetchInFlight: false,
+    pointerActive: false, lastPointerAt: 0,
   };
 
   const el = {
@@ -435,18 +436,41 @@
       { id: "funds", label: "Fonlar", count: state.fundsCount || 0, placeholder: "Fon kodu veya adı ara…", sepBefore: true },
       { id: "fav", label: "★ Favoriler", count: state.favorites.size, placeholder: "Favorilerde ara…" },
     ];
-    el.filterBar.innerHTML = mTabs.map((t) => `${t.sepBefore ? '<span class="filter-sep" aria-hidden="true"></span>' : ""}<button type="button" class="filter-btn ${t.id === state.category ? "active" : ""}" data-cat="${esc(t.id)}" title="${t.id === "all" ? `${baseMarketCount} canlı piyasa + ${state.fundsCount || 0} TEFAS fonu = ${grandTotal}` : (t.id === "funds" ? `TEFAS yatırım fonları (${state.fundsCount || 0} fon)` : "")}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
-    el.filterBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => {
-      state.category = b.dataset.cat;
-      renderFilterBars();
-      updateScopes();
-      syncMarketFundsMode();
-      if (state.category === "funds") fetchFunds();
-      else fetchAssets();
-    }));
+    const mHtml = mTabs.map((t) => `${t.sepBefore ? '<span class="filter-sep" aria-hidden="true"></span>' : ""}<button type="button" class="filter-btn ${t.id === state.category ? "active" : ""}" data-cat="${esc(t.id)}" title="${t.id === "all" ? `${baseMarketCount} canlı piyasa + ${state.fundsCount || 0} TEFAS fonu = ${grandTotal}` : (t.id === "funds" ? `TEFAS yatırım fonları (${state.fundsCount || 0} fon)` : "")}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
+    if (el.filterBar && el.filterBar._lastHtml !== mHtml) {
+      el.filterBar.innerHTML = mHtml;
+      el.filterBar._lastHtml = mHtml;
+    }
+    if (el.filterBar && !el.filterBar._delegated) {
+      el.filterBar._delegated = true;
+      el.filterBar.addEventListener("click", (e) => {
+        const b = e.target.closest(".filter-btn");
+        if (!b || !el.filterBar.contains(b)) return;
+        state.category = b.dataset.cat;
+        renderFilterBars();
+        updateScopes();
+        syncMarketFundsMode();
+        if (state.category === "funds") fetchFunds();
+        else fetchAssets();
+      });
+    }
 
-    el.analysisFilterBar.innerHTML = state.tabs.map((t) => `<button type="button" class="filter-btn ${t.id === state.aCategory ? "active" : ""}" data-cat="${esc(t.id)}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
-    el.analysisFilterBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => { state.aCategory = b.dataset.cat; renderFilterBars(); updateScopes(); fetchAnalysis(); }));
+    const aHtml = state.tabs.map((t) => `<button type="button" class="filter-btn ${t.id === state.aCategory ? "active" : ""}" data-cat="${esc(t.id)}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
+    if (el.analysisFilterBar && el.analysisFilterBar._lastHtml !== aHtml) {
+      el.analysisFilterBar.innerHTML = aHtml;
+      el.analysisFilterBar._lastHtml = aHtml;
+    }
+    if (el.analysisFilterBar && !el.analysisFilterBar._delegated) {
+      el.analysisFilterBar._delegated = true;
+      el.analysisFilterBar.addEventListener("click", (e) => {
+        const b = e.target.closest(".filter-btn");
+        if (!b || !el.analysisFilterBar.contains(b)) return;
+        state.aCategory = b.dataset.cat;
+        renderFilterBars();
+        updateScopes();
+        fetchAnalysis();
+      });
+    }
   }
 
   function updateScopes() {
@@ -1459,9 +1483,85 @@
     }
 
     const posEl = document.getElementById("paperPositionsTbody");
+    if (posEl && !posEl._delegated) {
+      posEl._delegated = true;
+      posEl.addEventListener("click", async (e) => {
+        const chartBtn = e.target.closest(".btn-paper-chart");
+        if (chartBtn && posEl.contains(chartBtn)) {
+          switchView("studio", chartBtn.dataset.pcsym);
+          return;
+        }
+        const closeBtn = e.target.closest(".btn-paper-close");
+        if (closeBtn && posEl.contains(closeBtn) && !closeBtn.disabled) {
+          const sym = closeBtn.dataset.psym;
+          const orig = closeBtn.textContent;
+          closeBtn.disabled = true;
+          closeBtn.textContent = "…";
+          try {
+            const res = await apiFetch("/api/paper/sell", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: sym }) });
+            const jd = await res.json().catch(() => ({}));
+            showToast(jd.message || jd.error || "İşlem tamamlandı.");
+            if (jd.summary) renderPaperTrading(jd.summary, false);
+          } catch {
+            showToast("Satış isteği gönderilemedi.");
+          } finally {
+            if (document.body.contains(closeBtn)) {
+              closeBtn.disabled = false;
+              closeBtn.textContent = orig;
+            }
+          }
+        }
+      });
+    }
+
     const positions = d.positions || [];
+    const symKey = positions.map((p) => `${p.symbol}:${p.opened_at}`).join("|");
     if (!positions.length) {
-      posEl.innerHTML = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
+      const emptyPosHtml = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
+      if (posEl._lastSyms !== "__empty__") {
+        posEl.innerHTML = emptyPosHtml;
+        posEl._lastSyms = "__empty__";
+      }
+    } else if (posEl._lastSyms === symKey && posEl.querySelectorAll("tr[data-pos-sym]").length === positions.length) {
+      // Pozisyon listesi aynıysa butonları silmeden sadece canlı fiyat/değer/stop/KZ hücrelerini yerinde güncelle
+      positions.forEach((p) => {
+        const tr = posEl.querySelector(`tr[data-pos-sym="${CSS.escape(p.symbol)}"]`);
+        if (!tr) return;
+        const prevP = state.lastPaperPrices.get(p.symbol);
+        const curP = Number(p.live_price);
+        let flash = "";
+        if (prevP !== undefined && Number.isFinite(curP)) {
+          flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
+        }
+        if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
+
+        const liveTd = tr.querySelector(".pp-live");
+        if (liveTd) {
+          const nextTxt = fmtPrice(p.live_price, "USD");
+          if (liveTd.textContent !== nextTxt) liveTd.textContent = nextTxt;
+          if (flash) {
+            liveTd.classList.remove("flash-up", "flash-down");
+            void liveTd.offsetWidth;
+            liveTd.classList.add(flash);
+          }
+        }
+        const valTd = tr.querySelector(".pp-val");
+        if (valTd) {
+          const valHtml = `${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div>`;
+          if (valTd.innerHTML !== valHtml) valTd.innerHTML = valHtml;
+        }
+        const stopTd = tr.querySelector(".pp-stop");
+        if (stopTd) {
+          const stopHtml = `<span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div>`;
+          if (stopTd.innerHTML !== stopHtml) stopTd.innerHTML = stopHtml;
+        }
+        const pnlTd = tr.querySelector(".pp-pnl");
+        if (pnlTd) {
+          pnlTd.className = `num mono pp-pnl ${chgCls(p.unrealized_pnl)}`;
+          const pnlHtml = `${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div>`;
+          if (pnlTd.innerHTML !== pnlHtml) pnlTd.innerHTML = pnlHtml;
+        }
+      });
     } else {
       posEl.innerHTML = positions.map((p) => {
         const prevP = state.lastPaperPrices.get(p.symbol);
@@ -1471,35 +1571,35 @@
           flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
         }
         if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
-        return `<tr>
+        return `<tr data-pos-sym="${esc(p.symbol)}">
         <td><strong>${esc(p.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(p.opened_at)}</div></td>
         <td class="num mono">${fmtQty(p.quantity)} <span style="font-size:10px;color:var(--text-dim)">${esc(p.symbol)}</span></td>
         <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
-        <td class="num mono ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
-        <td class="num mono">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
-        <td class="num mono" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
-        <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
+        <td class="num mono pp-live ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
+        <td class="num mono pp-val">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
+        <td class="num mono pp-stop" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
+        <td class="num mono pp-pnl ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
           <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Sat</button>
         </td>
       </tr>`;
       }).join("");
-      posEl.querySelectorAll(".btn-paper-chart").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.pcsym)));
-      posEl.querySelectorAll(".btn-paper-close").forEach((b) => b.addEventListener("click", async () => {
-        const res = await fetch("/api/paper/sell", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: b.dataset.psym }) });
-        const jd = await res.json().catch(() => ({}));
-        showToast(jd.message || jd.error || "İşlem tamamlandı.");
-        if (jd.summary) renderPaperTrading(jd.summary);
-      }));
+      posEl._lastSyms = symKey;
     }
 
     const trdEl = document.getElementById("paperTradesTbody");
+    if (trdEl && !trdEl._delegated) {
+      trdEl._delegated = true;
+      trdEl.addEventListener("click", (e) => {
+        const tr = e.target.closest("tr[data-tcsym]");
+        if (tr && trdEl.contains(tr)) switchView("studio", tr.dataset.tcsym);
+      });
+    }
     const trades = d.trades || [];
-    if (!trades.length) {
-      trdEl.innerHTML = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Henüz sanal işlem yapılmadı.</td></tr>`;
-    } else {
-      trdEl.innerHTML = trades.map((t) => {
+    const tradesHtml = !trades.length
+      ? `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Henüz sanal işlem yapılmadı.</td></tr>`
+      : trades.map((t) => {
         const isBuy = t.side === "BUY";
         const pnlTxt = t.realized_pnl !== null && t.realized_pnl !== undefined
           ? `<span class="${chgCls(t.realized_pnl)}">${t.realized_pnl >= 0 ? "+" : ""}${fmtTry(t.realized_pnl)}</span>`
@@ -1515,9 +1615,23 @@
           <td style="font-size:11px;color:var(--text-muted)">${esc(t.reason || "—")}</td>
         </tr>`;
       }).join("");
-      trdEl.querySelectorAll("tr[data-tcsym]").forEach((tr) => tr.addEventListener("click", () => switchView("studio", tr.dataset.tcsym)));
+    if (trdEl._lastHtml !== tradesHtml) {
+      trdEl.innerHTML = tradesHtml;
+      trdEl._lastHtml = tradesHtml;
     }
   }
+
+  function isUserInteracting() {
+    return state.pointerActive || (Date.now() - state.lastPointerAt < 550);
+  }
+
+  // Dokunma / tıklama sırasında arka plan DOM yenilemesini kısa süre ertele (ilk dokunuş kaçmasın)
+  document.addEventListener("pointerdown", () => { state.pointerActive = true; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener("pointerup", () => { state.pointerActive = false; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener("pointercancel", () => { state.pointerActive = false; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener("touchstart", () => { state.pointerActive = true; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener("touchend", () => { state.pointerActive = false; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
+  document.addEventListener("touchcancel", () => { state.pointerActive = false; state.lastPointerAt = Date.now(); }, { capture: true, passive: true });
 
   function updateLiveClock() {
     if (!el.liveClockTime || !el.liveClockDate) return;
@@ -1548,17 +1662,19 @@
     // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 3 saniyede canlı güncelle
     clearInterval(state.paperLiveTimer);
     state.paperLiveTimer = setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || isUserInteracting()) return;
       if (state.view === "portfolio") fetchPaperTrading(false);
     }, 3000);
 
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
+      if (document.hidden || isUserInteracting()) return;
       try {
         const res = await fetch(`/api/refresh-status?alert_seq=${state.alertSeq}`, { cache: "no-store" });
         if (res.status === 401) { window.location.replace("/login.html"); return; }
         if (!res.ok) return;
         const st = await res.json();
+        if (isUserInteracting()) return;
         applyAutoUi(st.auto, Boolean(st.running || st.crypto_running || st.analysis_running));
         if (st.latest_alert_seq > state.alertSeq) state.alertSeq = st.latest_alert_seq;
         if (Array.isArray(st.new_alerts) && st.new_alerts.length) {
@@ -1575,6 +1691,7 @@
         if (st.data_version && st.data_version !== state.dataVersion) {
           state.dataVersion = st.data_version;
           await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+          if (isUserInteracting()) return;
           if (state.view === "markets" && state.category !== "funds") await fetchAssets();
           else if (state.view === "foreign") await fetchForeign();
           else if (state.view === "portfolio") await Promise.all([fetchPaperTrading(false), fetchPortfolio()]);
@@ -1803,57 +1920,99 @@
   });
   if (el.backtestForm) el.backtestForm.addEventListener("submit", (e) => { e.preventDefault(); runBacktestUi(); });
 
+  async function apiFetch(url, opts = {}, retries = 1) {
+    let lastErr = null;
+    for (let i = 0; i <= retries; i++) {
+      try {
+        const res = await fetch(url, { cache: "no-store", ...opts });
+        if (res.status === 401) { window.location.replace("/login.html"); return res; }
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && i < retries) {
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (i < retries) {
+          await new Promise((r) => setTimeout(r, 700));
+          continue;
+        }
+      }
+    }
+    throw lastErr || new Error("Sunucuya ulaşılamadı");
+  }
+
   const paperEnabledEl = document.getElementById("paperEnabled");
   if (paperEnabledEl) paperEnabledEl.addEventListener("change", async () => {
-    const res = await fetch("/api/paper/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        enabled: Boolean(paperEnabledEl.checked),
-        timeframe: document.getElementById("paperTf")?.value || "1d",
-        order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
-        max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
-        stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
-        take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
-        daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
-        breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
-        trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
-      }),
-    });
-    const jd = await res.json().catch(() => ({}));
-    if (res.ok && jd.summary) {
-      renderPaperTrading(jd.summary, true);
-      showToast(paperEnabledEl.checked ? "Otomatik işlem botu AÇILDI ve kaydedildi!" : "Otomatik işlem botu duraklatıldı.");
-    } else {
-      showToast(jd.error || "Ayar kaydedilemedi.");
+    const nextChecked = Boolean(paperEnabledEl.checked);
+    paperEnabledEl.disabled = true;
+    try {
+      const res = await apiFetch("/api/paper/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: nextChecked,
+          timeframe: document.getElementById("paperTf")?.value || "1d",
+          order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
+          max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
+          stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
+          take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
+          daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+          breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
+          trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
+        }),
+      });
+      const jd = await res.json().catch(() => ({}));
+      if (res.ok && jd.summary) {
+        renderPaperTrading(jd.summary, true);
+        showToast(nextChecked ? "Otomatik işlem botu AÇILDI ve kaydedildi!" : "Otomatik işlem botu duraklatıldı.");
+      } else {
+        paperEnabledEl.checked = !nextChecked;
+        showToast(jd.error || "Ayar kaydedilemedi.");
+      }
+    } catch {
+      paperEnabledEl.checked = !nextChecked;
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      paperEnabledEl.disabled = false;
     }
   });
 
   const paperCfgForm = document.getElementById("paperConfigForm");
   if (paperCfgForm) paperCfgForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const res = await fetch("/api/paper/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        enabled: Boolean(document.getElementById("paperEnabled")?.checked),
-        timeframe: document.getElementById("paperTf")?.value || "1h",
-        order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
-        max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
-        stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
-        take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
-        daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
-        breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
-        trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
-      }),
-    });
-    const jd = await res.json().catch(() => ({}));
-    if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ayarları kaydedildi."); }
-    else showToast(jd.error || "Kaydedilemedi.");
+    const btn = paperCfgForm.querySelector('button[type="submit"]');
+    const origTxt = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Kaydediliyor…"; }
+    try {
+      const res = await apiFetch("/api/paper/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: Boolean(document.getElementById("paperEnabled")?.checked),
+          timeframe: document.getElementById("paperTf")?.value || "1h",
+          order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
+          max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
+          stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
+          take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
+          daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+          breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
+          trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
+        }),
+      });
+      const jd = await res.json().catch(() => ({}));
+      if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ayarları kaydedildi."); }
+      else showToast(jd.error || "Kaydedilemedi.");
+    } catch {
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+    }
   });
 
   const paperRunBtn = document.getElementById("paperRunBtn");
   if (paperRunBtn) paperRunBtn.addEventListener("click", async () => {
+    if (paperRunBtn.disabled) return;
     const banner = document.getElementById("paperRunBanner");
     const origText = "Sinyal Turu Çalıştır";
     paperRunBtn.disabled = true;
@@ -1865,7 +2024,7 @@
     }
     const t0 = Date.now();
     try {
-      const res = await fetch("/api/paper/run", { method: "POST" });
+      const res = await apiFetch("/api/paper/run", { method: "POST" }, 1);
       const jd = await res.json().catch(() => ({}));
       const wait = Math.max(0, 480 - (Date.now() - t0));
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
@@ -1892,7 +2051,7 @@
       paperRunBtn.textContent = origText;
       if (banner) {
         banner.className = "paper-run-banner is-running";
-        banner.textContent = "⚠ Sunucuya ulaşılamadı.";
+        banner.textContent = "⚠ Sunucu yanıt vermedi (bağlantı veya güncelleme yenileniyor olabilir). Birkaç saniye sonra tekrar dene.";
       }
     } finally {
       paperRunBtn.disabled = false;
@@ -1905,10 +2064,22 @@
 
   const paperResetBtn = document.getElementById("paperResetBtn");
   if (paperResetBtn) paperResetBtn.addEventListener("click", async () => {
+    if (paperResetBtn.disabled) return;
     if (!confirm("Sanal portföy 100.000 ₺ olarak sıfırlansın mı?")) return;
-    const res = await fetch("/api/paper/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initial_cash: 100000 }) });
-    const jd = await res.json().catch(() => ({}));
-    if (res.ok) { renderPaperTrading(jd); showToast("Sanal hesap 100.000 ₺ olarak sıfırlandı."); }
+    const origTxt = paperResetBtn.textContent;
+    paperResetBtn.disabled = true;
+    paperResetBtn.textContent = "Sıfırlanıyor…";
+    try {
+      const res = await apiFetch("/api/paper/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ initial_cash: 100000 }) });
+      const jd = await res.json().catch(() => ({}));
+      if (res.ok) { renderPaperTrading(jd); showToast("Sanal hesap 100.000 ₺ olarak sıfırlandı."); }
+      else showToast(jd.error || "Sıfırlanamadı.");
+    } catch {
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      paperResetBtn.disabled = false;
+      paperResetBtn.textContent = origTxt;
+    }
   });
 
   const paperBuyForm = document.getElementById("paperBuyForm");
@@ -1917,11 +2088,20 @@
     const sym = (document.getElementById("paperBuySym")?.value || "").trim().toUpperCase();
     const amt = Number(document.getElementById("paperBuyAmt")?.value || 15000);
     if (!sym) { showToast("Bir coin sembolü gir (örn: BTC, ETH)."); return; }
-    const res = await fetch("/api/paper/buy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: sym, amount_try: amt }) });
-    const jd = await res.json().catch(() => ({}));
-    showToast(jd.message || jd.error || "İşlem başarısız.");
-    if (jd.summary) renderPaperTrading(jd.summary);
-    if (res.ok && document.getElementById("paperBuySym")) document.getElementById("paperBuySym").value = "";
+    const btn = paperBuyForm.querySelector('button[type="submit"]');
+    const origTxt = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Alınıyor…"; }
+    try {
+      const res = await apiFetch("/api/paper/buy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: sym, amount_try: amt }) });
+      const jd = await res.json().catch(() => ({}));
+      showToast(jd.message || jd.error || "İşlem başarısız.");
+      if (jd.summary) renderPaperTrading(jd.summary);
+      if (res.ok && document.getElementById("paperBuySym")) document.getElementById("paperBuySym").value = "";
+    } catch {
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+    }
   });
   if (el.addUserForm) el.addUserForm.addEventListener("submit", async (e) => {
     e.preventDefault();

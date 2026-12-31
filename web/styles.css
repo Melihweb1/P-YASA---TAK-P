@@ -27,6 +27,13 @@
 }
 
 * { box-sizing: border-box; }
+button, a, select, input, label, .fund-row, tr[data-symbol] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(41, 98, 255, 0.22);
+}
+button:not(:disabled):active { transform: scale(0.97); opacity: 0.86; }
+button:disabled { opacity: 0.58; cursor: wait; }
+.kpi-card strong.up, .kpi-card strong.down, .kpi-card strong.flat { background: transparent; padding: 0; }
 
 /* Zarif Koyu Scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }

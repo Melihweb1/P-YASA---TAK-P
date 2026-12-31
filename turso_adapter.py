@@ -194,21 +194,39 @@ class TursoConnection:
         requests.append({"type": "close"})
 
         payload = json.dumps({"requests": requests}).encode("utf-8")
-        req = urllib.request.Request(
-            self.pipeline_url,
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self.token}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as exc:
-            err_body = exc.read().decode("utf-8", errors="replace")[:300]
-            raise RuntimeError(f"Turso HTTP {exc.code}: {err_body}") from exc
+        last_exc = None
+        for attempt in range(2):
+            req = urllib.request.Request(
+                self.pipeline_url,
+                data=payload,
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                last_exc = None
+                break
+            except urllib.error.HTTPError as exc:
+                err_body = exc.read().decode("utf-8", errors="replace")[:300]
+                if exc.code in (502, 503, 504) and attempt == 0:
+                    last_exc = RuntimeError(f"Turso HTTP {exc.code}: {err_body}")
+                    import time as _t
+                    _t.sleep(0.35)
+                    continue
+                raise RuntimeError(f"Turso HTTP {exc.code}: {err_body}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                last_exc = exc
+                if attempt == 0:
+                    import time as _t
+                    _t.sleep(0.35)
+                    continue
+                raise
+        if last_exc is not None:
+            raise last_exc
 
         results = data.get("results") or []
         cursors = []
