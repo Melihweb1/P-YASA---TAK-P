@@ -8,7 +8,7 @@ indikatör + destek/direnç seviyeleriyle gerçek grafikte AL/SAT işaretçili s
 import threading
 from datetime import datetime, timezone
 
-from db import get_conn, get_latest_coin_scan, get_latest_price_value, get_latest_prices_map
+from db import get_conn, get_latest_coin_scan, get_latest_price_value, get_latest_prices_map, run_queries
 from fetcher import _get_cached_usd_try, get_live_crypto_price, get_live_crypto_prices
 
 _PAPER_LOCK = threading.RLock()
@@ -90,11 +90,13 @@ def ensure_paper_account(owner: str) -> dict:
                     ),
                 )
                 row = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
-            else:
-                # Eski boş $10.000 varsayılan hesap varsa 100.000 ₺ kısa vade moduna yükselt
-                t_cnt = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE owner = ?", (own,)).fetchone()[0]
-                p_cnt = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE owner = ?", (own,)).fetchone()[0]
-                if t_cnt == 0 and p_cnt == 0 and float(row["initial_cash"]) == 10000.0 and float(row["cash"]) == 10000.0:
+            elif float(row["initial_cash"]) == 10000.0 and float(row["cash"]) == 10000.0:
+                # Yalnızca eski boş $10.000 varsayılan hesap varsa 100.000 ₺ kısa vade moduna yükselt
+                c_t, c_p = run_queries(conn, [
+                    ("SELECT COUNT(*) FROM paper_trades WHERE owner = ?", (own,)),
+                    ("SELECT COUNT(*) FROM paper_positions WHERE owner = ?", (own,)),
+                ])
+                if c_t.fetchone()[0] == 0 and c_p.fetchone()[0] == 0:
                     now = _now_iso()
                     conn.execute(
                         """
@@ -521,17 +523,17 @@ def get_paper_chart_markers(owner: str, symbol: str) -> dict:
     """Gerçek mum grafiği üzerine çizilecek açık pozisyon seviyeleri + AL/SAT oklarını döndürür."""
     own = (owner or "admin").strip().lower()
     sym = (symbol or "").upper().strip()
-    ensure_paper_account(own)
     usd_try = _get_usd_try()
     with get_conn() as conn:
-        pos = conn.execute(
-            "SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?",
-            (own, sym),
-        ).fetchone()
-        trades = conn.execute(
-            "SELECT side, price, quantity, gross_usd, realized_pnl, reason, created_at FROM paper_trades WHERE owner = ? AND symbol = ? ORDER BY id ASC",
-            (own, sym),
-        ).fetchall()
+        c_pos, c_trd = run_queries(conn, [
+            ("SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?", (own, sym)),
+            (
+                "SELECT side, price, quantity, gross_usd, realized_pnl, reason, created_at FROM paper_trades WHERE owner = ? AND symbol = ? ORDER BY id ASC",
+                (own, sym),
+            ),
+        ])
+        pos = c_pos.fetchone()
+        trades = c_trd.fetchall()
 
     pos_out = None
     if pos:
@@ -570,32 +572,39 @@ def get_paper_chart_markers(owner: str, symbol: str) -> dict:
 
 
 def get_paper_summary(owner: str) -> dict:
-    acc = ensure_paper_account(owner)
+    own = (owner or "admin").strip().lower()
     usd_try = _get_usd_try()
     with get_conn() as conn:
-        pos_rows = conn.execute(
-            "SELECT * FROM paper_positions WHERE owner = ? ORDER BY opened_at DESC",
-            (acc["owner"],),
-        ).fetchall()
-        trade_rows = conn.execute(
-            "SELECT * FROM paper_trades WHERE owner = ? ORDER BY id DESC LIMIT 40",
-            (acc["owner"],),
-        ).fetchall()
-        stats_row = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS closed_count,
-                SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) AS win_count,
-                COALESCE(SUM(realized_pnl), 0) AS realized_total
-            FROM paper_trades
-            WHERE owner = ? AND side = 'SELL'
-            """,
-            (acc["owner"],),
-        ).fetchone()
-        all_fees_row = conn.execute(
-            "SELECT COALESCE(SUM(fee_usd), 0) AS f FROM paper_trades WHERE owner = ?",
-            (acc["owner"],),
-        ).fetchone()
+        c_acc, c_pos, c_trd, c_stats, c_fees = run_queries(conn, [
+            ("SELECT * FROM paper_accounts WHERE owner = ?", (own,)),
+            ("SELECT * FROM paper_positions WHERE owner = ? ORDER BY opened_at DESC", (own,)),
+            ("SELECT * FROM paper_trades WHERE owner = ? ORDER BY id DESC LIMIT 40", (own,)),
+            (
+                """
+                SELECT
+                    COUNT(*) AS closed_count,
+                    SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) AS win_count,
+                    COALESCE(SUM(realized_pnl), 0) AS realized_total
+                FROM paper_trades
+                WHERE owner = ? AND side = 'SELL'
+                """,
+                (own,),
+            ),
+            ("SELECT COALESCE(SUM(fee_usd), 0) AS f FROM paper_trades WHERE owner = ?", (own,)),
+        ])
+        acc_row = c_acc.fetchone()
+        pos_rows = c_pos.fetchall()
+        trade_rows = c_trd.fetchall()
+        stats_row = c_stats.fetchone()
+        all_fees_row = c_fees.fetchone()
+
+    if not acc_row:
+        acc = ensure_paper_account(own)
+    else:
+        acc = dict(acc_row)
+        acc["enabled"] = bool(acc["enabled"])
+        acc["currency"] = "TRY"
+        acc["order_size_try"] = float(acc["order_size_usd"])
 
     pos_syms = [str(r["symbol"]).upper().strip() for r in pos_rows]
     live_prices, live_updated_at, price_source = _get_live_coin_prices(pos_syms, max_age_sec=3.0)

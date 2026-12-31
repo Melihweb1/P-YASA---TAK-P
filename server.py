@@ -8,6 +8,7 @@ Güvenlik katmanları:
   - Same-Origin CSRF doğrulaması (POST/DELETE)
   - Strict güvenlik başlıkları (CSP, X-Frame-Options: DENY, nosniff, Referrer-Policy)
 """
+import gzip
 import http.cookies
 import json
 import mimetypes
@@ -435,18 +436,87 @@ def apply_security_headers(handler: BaseHTTPRequestHandler) -> None:
     )
 
 
+_CACHE_LOCK = threading.Lock()
+_STATIC_CACHE: dict[tuple[str, float], tuple[bytes, bytes | None]] = {}
+_AUTH_SESSION_CACHE: dict[str, tuple[dict | None, float]] = {}
+_AUTH_USER_CACHE: dict[str, tuple[dict | None, float]] = {}
+_READ_CACHE: dict[tuple, tuple[object, float]] = {}
+
+
+def _invalidate_auth_caches() -> None:
+    with _CACHE_LOCK:
+        _AUTH_SESSION_CACHE.clear()
+        _AUTH_USER_CACHE.clear()
+
+
+def _cached_get_session(tok_hash: str) -> dict | None:
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _AUTH_SESSION_CACHE.get(tok_hash)
+        if hit and hit[1] > now:
+            return hit[0]
+    sess = get_valid_session(tok_hash)
+    with _CACHE_LOCK:
+        if len(_AUTH_SESSION_CACHE) > 256:
+            _AUTH_SESSION_CACHE.clear()
+        _AUTH_SESSION_CACHE[tok_hash] = (sess, now + (25.0 if sess else 3.0))
+    return sess
+
+
+def _cached_get_user(username: str) -> dict | None:
+    uname = (username or "").strip().lower()
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _AUTH_USER_CACHE.get(uname)
+        if hit and hit[1] > now:
+            return hit[0]
+    u = get_auth_user(uname)
+    with _CACHE_LOCK:
+        if len(_AUTH_USER_CACHE) > 128:
+            _AUTH_USER_CACHE.clear()
+        _AUTH_USER_CACHE[uname] = (u, now + 30.0)
+    return u
+
+
+def _cache_get(key: tuple):
+    now = time.time()
+    with _CACHE_LOCK:
+        hit = _READ_CACHE.get(key)
+        if hit and hit[1] > now:
+            return hit[0]
+    return None
+
+
+def _cache_set(key: tuple, val, ttl_sec: float = 30.0) -> None:
+    now = time.time()
+    with _CACHE_LOCK:
+        if len(_READ_CACHE) > 96:
+            _READ_CACHE.clear()
+        _READ_CACHE[key] = (val, now + ttl_sec)
+
+
+def _accepts_gzip(handler: BaseHTTPRequestHandler) -> bool:
+    ae = handler.headers.get("Accept-Encoding", "")
+    return "gzip" in ae.lower()
+
+
 def send_json(handler: BaseHTTPRequestHandler, payload: dict, status: int = 200, extra_headers: list[tuple[str, str]] | None = None) -> None:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    use_gz = len(body) >= 512 and _accepts_gzip(handler)
+    out = gzip.compress(body, compresslevel=5) if use_gz else body
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+    if use_gz:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
     apply_security_headers(handler)
     if extra_headers:
         for k, v in extra_headers:
             handler.send_header(k, v)
-    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Content-Length", str(len(out)))
     handler.end_headers()
-    handler.wfile.write(body)
+    handler.wfile.write(out)
 
 
 def read_json_body(handler: BaseHTTPRequestHandler) -> dict:
@@ -457,7 +527,7 @@ def read_json_body(handler: BaseHTTPRequestHandler) -> dict:
     return json.loads(raw)
 
 
-def serve_static(handler: BaseHTTPRequestHandler, rel_path: str) -> None:
+def serve_static(handler: BaseHTTPRequestHandler, rel_path: str, has_version: bool = False) -> None:
     clean = rel_path.lstrip("/").replace("\\", "/")
     if not clean or clean == "/":
         clean = "index.html"
@@ -468,23 +538,54 @@ def serve_static(handler: BaseHTTPRequestHandler, rel_path: str) -> None:
         return
 
     mime, _ = mimetypes.guess_type(full_path)
+    compressible = False
     if full_path.endswith(".js"):
         mime = "application/javascript; charset=utf-8"
+        compressible = True
     elif full_path.endswith(".css"):
         mime = "text/css; charset=utf-8"
+        compressible = True
     elif full_path.endswith(".html"):
         mime = "text/html; charset=utf-8"
+        compressible = True
+    elif full_path.endswith(".json") or full_path.endswith(".svg"):
+        mime = "application/manifest+json; charset=utf-8" if full_path.endswith(".json") else "image/svg+xml"
+        compressible = True
     elif not mime:
-        mime = "application/manifest+json; charset=utf-8" if full_path.endswith(".json") else "application/octet-stream"
+        mime = "application/octet-stream"
 
-    with open(full_path, "rb") as f:
-        data = f.read()
+    mtime = os.path.getmtime(full_path)
+    ckey = (full_path, mtime)
+    with _CACHE_LOCK:
+        cached = _STATIC_CACHE.get(ckey)
+    if cached is None:
+        with open(full_path, "rb") as f:
+            raw_data = f.read()
+        gz_data = gzip.compress(raw_data, compresslevel=6) if (compressible and len(raw_data) >= 512) else None
+        with _CACHE_LOCK:
+            if len(_STATIC_CACHE) > 32:
+                _STATIC_CACHE.clear()
+            _STATIC_CACHE[ckey] = (raw_data, gz_data)
+    else:
+        raw_data, gz_data = cached
+
+    use_gz = gz_data is not None and _accepts_gzip(handler)
+    data = gz_data if use_gz else raw_data
+
+    # ?v= sürüm parametreli CSS/JS ve ikonlar tarayıcıda önbelleklenebilir (mobil açılış çok hızlanır)
+    is_cacheable = (has_version and (full_path.endswith(".js") or full_path.endswith(".css"))) or full_path.endswith((".png", ".ico"))
 
     handler.send_response(200)
     handler.send_header("Content-Type", mime)
-    handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
-    handler.send_header("Pragma", "no-cache")
-    handler.send_header("Expires", "0")
+    if is_cacheable:
+        handler.send_header("Cache-Control", "public, max-age=604800, immutable")
+    else:
+        handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        handler.send_header("Pragma", "no-cache")
+        handler.send_header("Expires", "0")
+    if use_gz:
+        handler.send_header("Content-Encoding", "gzip")
+        handler.send_header("Vary", "Accept-Encoding")
     apply_security_headers(handler)
     handler.send_header("Content-Length", str(len(data)))
     handler.end_headers()
@@ -518,7 +619,7 @@ class AppHandler(BaseHTTPRequestHandler):
         tok = self._get_session_token()
         if not tok:
             return None
-        return get_valid_session(hash_session_token(tok))
+        return _cached_get_session(hash_session_token(tok))
 
     def _make_session_cookie(self, raw_token: str, clear: bool = False) -> tuple[str, str]:
         if clear:
@@ -546,20 +647,26 @@ class AppHandler(BaseHTTPRequestHandler):
         return sess
 
     def _is_admin(self, sess: dict) -> bool:
-        u = get_auth_user(sess["username"])
+        u = _cached_get_user(sess["username"])
         return bool(u and u.get("role", "admin") == "admin")
 
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         qs = urllib.parse.parse_qs(parsed.query)
+        has_ver = "v" in qs
 
         # Auth status (açık endpoint)
         if path == "/api/auth/status":
             sess = self._get_current_session()
-            user = get_auth_user(sess["username"]) if sess else None
+            user = _cached_get_user(sess["username"]) if sess else None
+            configured = _cache_get(("auth_configured",))
+            if configured is None:
+                configured = has_auth_user()
+                if configured:
+                    _cache_set(("auth_configured",), True, ttl_sec=60.0)
             send_json(self, {
-                "configured": has_auth_user(),
+                "configured": configured,
                 "authenticated": bool(sess),
                 "username": sess["username"] if sess else None,
                 "role": (user.get("role", "admin") if user else None),
@@ -568,7 +675,7 @@ class AppHandler(BaseHTTPRequestHandler):
 
         # Korumasız public dosyalar (login ekranı + PWA ikonlar)
         if path in PUBLIC_STATIC_PATHS:
-            serve_static(self, path)
+            serve_static(self, path, has_version=has_ver)
             return
 
         # Ana sayfa / diğer static dosyalar: giriş yoksa login.html'e yönlendir
@@ -580,36 +687,51 @@ class AppHandler(BaseHTTPRequestHandler):
                 apply_security_headers(self)
                 self.end_headers()
                 return
-            serve_static(self, path)
+            serve_static(self, path, has_version=has_ver)
             return
 
         # Tüm diğer /api/* uç noktaları KİMLİK DOĞRULAMALI
         sess = self._require_auth()
         if not sess:
             return
-        is_admin = self._is_admin(sess)
 
         if path == "/api/meta":
-            meta = get_meta(FILTER_TABS)
+            is_admin = self._is_admin(sess)
             st = get_public_status()
-            cc = get_cross_checks_summary()
-            meta["refreshing"] = st["running"]
-            meta["crypto_running"] = st["crypto_running"]
-            meta["analysis_running"] = st["analysis_running"]
-            meta["crosscheck_running"] = st["crosscheck_running"]
-            meta["coin_scan_running"] = st["coin_scan_running"]
-            meta["data_version"] = st["data_version"]
-            meta["analysis_version"] = st["analysis_version"]
-            meta["alarm_version"] = st["alarm_version"]
-            meta["crosscheck_version"] = st["crosscheck_version"]
-            meta["coin_scan_version"] = st["coin_scan_version"]
-            meta["analysis_date"] = get_latest_analysis_date()
-            meta["auto"] = st["auto"]
-            meta["active_alarm_count"] = sum(1 for a in list_alarms(owner=sess["username"]) if a.get("active"))
-            meta["funds_count"] = count_funds()
-            meta["crosscheck_summary"] = cc["summary"]
-            meta["username"] = sess["username"]
-            meta["role"] = "admin" if is_admin else "user"
+            base_key = ("meta_base", st["data_version"], st["analysis_version"], st["crosscheck_version"], st["funds_version"])
+            base_meta = _cache_get(base_key)
+            if base_meta is None:
+                m = get_meta(FILTER_TABS)
+                cc = get_cross_checks_summary()
+                base_meta = {
+                    **m,
+                    "analysis_date": get_latest_analysis_date(),
+                    "funds_count": count_funds(),
+                    "crosscheck_summary": cc["summary"],
+                }
+                _cache_set(base_key, base_meta, ttl_sec=25.0)
+            alarm_key = ("alarm_cnt", sess["username"], st["alarm_version"])
+            alarm_cnt = _cache_get(alarm_key)
+            if alarm_cnt is None:
+                alarm_cnt = sum(1 for a in list_alarms(owner=sess["username"]) if a.get("active"))
+                _cache_set(alarm_key, alarm_cnt, ttl_sec=25.0)
+            meta = {
+                **base_meta,
+                "refreshing": st["running"],
+                "crypto_running": st["crypto_running"],
+                "analysis_running": st["analysis_running"],
+                "crosscheck_running": st["crosscheck_running"],
+                "coin_scan_running": st["coin_scan_running"],
+                "data_version": st["data_version"],
+                "analysis_version": st["analysis_version"],
+                "alarm_version": st["alarm_version"],
+                "crosscheck_version": st["crosscheck_version"],
+                "coin_scan_version": st["coin_scan_version"],
+                "auto": st["auto"],
+                "active_alarm_count": alarm_cnt,
+                "username": sess["username"],
+                "role": "admin" if is_admin else "user",
+            }
             send_json(self, meta)
             return
 
@@ -625,17 +747,29 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/crosscheck":
-            res = get_cross_checks_summary()
-            res["running"] = REFRESH_STATE["crosscheck_running"]
-            send_json(self, res)
+            with STATE_LOCK:
+                cc_ver = REFRESH_STATE["crosscheck_version"]
+                cc_run = REFRESH_STATE["crosscheck_running"]
+            ckey = ("crosscheck", cc_ver)
+            res = _cache_get(ckey)
+            if res is None:
+                res = get_cross_checks_summary()
+                _cache_set(ckey, res, ttl_sec=30.0)
+            send_json(self, {**res, "running": cc_run})
             return
 
         if path == "/api/coin-signals":
             af = qs.get("action", ["all"])[0]
             tf = qs.get("tf", ["1h"])[0]
-            res = get_latest_coin_scan(action_filter=af, timeframe=tf)
-            res["running"] = REFRESH_STATE["coin_scan_running"]
-            send_json(self, res)
+            with STATE_LOCK:
+                cs_ver = REFRESH_STATE["coin_scan_version"]
+                cs_run = REFRESH_STATE["coin_scan_running"]
+            ckey = ("coin_signals", cs_ver, af, tf)
+            res = _cache_get(ckey)
+            if res is None:
+                res = get_latest_coin_scan(action_filter=af, timeframe=tf)
+                _cache_set(ckey, res, ttl_sec=60.0)
+            send_json(self, {**res, "running": cs_run})
             return
 
         if path == "/api/assets":
@@ -643,10 +777,15 @@ class AppHandler(BaseHTTPRequestHandler):
             search = qs.get("q", [""])[0]
             sort_by = qs.get("sort", ["default"])[0]
             sort_dir = qs.get("dir", ["asc"])[0]
-            items = query_assets(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
             with STATE_LOCK:
                 ver = REFRESH_STATE["data_version"]
-            send_json(self, {"category": category, "q": search, "count": len(items), "data_version": ver, "items": items})
+            ckey = ("assets", ver, category, search, sort_by, sort_dir)
+            payload = _cache_get(ckey)
+            if payload is None:
+                items = query_assets(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
+                payload = {"category": category, "q": search, "count": len(items), "data_version": ver, "items": items}
+                _cache_set(ckey, payload, ttl_sec=15.0)
+            send_json(self, payload)
             return
 
         if path == "/api/analysis":
@@ -655,14 +794,27 @@ class AppHandler(BaseHTTPRequestHandler):
             signal_f = qs.get("signal", ["all"])[0]
             sort_by = qs.get("sort", ["score"])[0]
             sort_dir = qs.get("dir", ["desc"])[0]
-            res = query_analysis(category=category, search=search, signal_filter=signal_f, sort_by=sort_by, sort_dir=sort_dir)
-            res["analysis_running"] = REFRESH_STATE["analysis_running"]
-            res["backtest"] = compute_analysis_backtest()
-            send_json(self, res)
+            with STATE_LOCK:
+                a_ver = REFRESH_STATE["analysis_version"]
+                a_run = REFRESH_STATE["analysis_running"]
+            ckey = ("analysis", a_ver, category, search, signal_f, sort_by, sort_dir)
+            res = _cache_get(ckey)
+            if res is None:
+                res = query_analysis(category=category, search=search, signal_filter=signal_f, sort_by=sort_by, sort_dir=sort_dir)
+                res["backtest"] = compute_analysis_backtest()
+                _cache_set(ckey, res, ttl_sec=60.0)
+            send_json(self, {**res, "analysis_running": a_run})
             return
 
         if path == "/api/analysis/backtest":
-            send_json(self, compute_analysis_backtest())
+            with STATE_LOCK:
+                a_ver = REFRESH_STATE["analysis_version"]
+            ckey = ("analysis_bt", a_ver)
+            bt = _cache_get(ckey)
+            if bt is None:
+                bt = compute_analysis_backtest()
+                _cache_set(ckey, bt, ttl_sec=60.0)
+            send_json(self, bt)
             return
 
         if path.startswith("/api/analysis/"):
@@ -687,6 +839,7 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/alarms":
+            is_admin = self._is_admin(sess)
             # Kullanıcı bazlı özel alarmlar; global Telegram ayarları sadece admin'e görünür
             send_json(self, {
                 "items": list_alarms(owner=sess["username"]),
@@ -700,7 +853,7 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/admin/users":
-            if not is_admin:
+            if not self._is_admin(sess):
                 send_json(self, {"error": "Sadece yönetici erişebilir."}, status=403)
                 return
             send_json(self, {"items": list_auth_users()})
@@ -711,20 +864,24 @@ class AppHandler(BaseHTTPRequestHandler):
             search = qs.get("q", [""])[0]
             sort_by = qs.get("sort", ["investor_count"])[0]
             sort_dir = qs.get("dir", ["desc"])[0]
-            items = list_funds(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
             with STATE_LOCK:
                 f_running = REFRESH_STATE["funds_running"]
                 f_ver = REFRESH_STATE["funds_version"]
-            send_json(self, {
-                "categories": FUND_CATEGORIES,
-                "category": category,
-                "q": search,
-                "count": len(items),
-                "total_cached": count_funds(),
-                "running": f_running,
-                "funds_version": f_ver,
-                "items": items,
-            })
+            ckey = ("funds", f_ver, category, search, sort_by, sort_dir)
+            payload = _cache_get(ckey)
+            if payload is None:
+                items = list_funds(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
+                payload = {
+                    "categories": FUND_CATEGORIES,
+                    "category": category,
+                    "q": search,
+                    "count": len(items),
+                    "total_cached": count_funds(),
+                    "funds_version": f_ver,
+                    "items": items,
+                }
+                _cache_set(ckey, payload, ttl_sec=60.0)
+            send_json(self, {**payload, "running": f_running})
             return
 
         if path.startswith("/api/funds/"):
@@ -763,14 +920,15 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/settings":
-            if not is_admin:
+            if not self._is_admin(sess):
                 send_json(self, {"error": "Sadece yönetici erişebilir."}, status=403)
                 return
             send_json(self, get_settings(include_secrets=False))
             return
 
         if path == "/api/auth/security-info":
-            user = get_auth_user(sess["username"])
+            is_admin = self._is_admin(sess)
+            user = _cached_get_user(sess["username"])
             send_json(self, {
                 "username": sess["username"],
                 "role": "admin" if is_admin else "user",
@@ -826,6 +984,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     send_json(self, {"error": msg}, status=400)
                     return
                 create_or_update_auth_user(username, hash_password(password))
+                _invalidate_auth_caches()
                 log_auth_event(username, ip, "setup", "ok", "İlk kurulum tamamlandı")
                 raw_tok, tok_hash, exp = new_session_token()
                 save_session(tok_hash, username, ip, self.headers.get("User-Agent", ""), exp)
@@ -882,6 +1041,7 @@ class AppHandler(BaseHTTPRequestHandler):
             tok = self._get_session_token()
             if tok:
                 delete_session(hash_session_token(tok))
+            _invalidate_auth_caches()
             send_json(self, {"ok": True}, extra_headers=[self._make_session_cookie("", clear=True)])
             return
 
@@ -905,6 +1065,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 create_or_update_auth_user(sess["username"], hash_password(new_pw))
                 revoke_all_sessions()
+                _invalidate_auth_caches()
                 raw_tok, tok_hash, exp = new_session_token()
                 save_session(tok_hash, sess["username"], ip, self.headers.get("User-Agent", ""), exp)
                 send_json(self, {"ok": True, "message": "Şifre güncellendi ve diğer cihazlar kapatıldı."}, extra_headers=[self._make_session_cookie(raw_tok)])
@@ -914,6 +1075,7 @@ class AppHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/auth/revoke-all":
             revoke_all_sessions()
+            _invalidate_auth_caches()
             log_auth_event(sess["username"], ip, "revoke_all", "ok", "Tüm oturumlar kapatıldı")
             send_json(self, {"ok": True}, extra_headers=[self._make_session_cookie("", clear=True)])
             return
@@ -921,6 +1083,7 @@ class AppHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/auth/2fa/prepare":
             sec = generate_totp_secret()
             set_user_totp(sess["username"], encrypt_secret(sec), enabled=False)
+            _invalidate_auth_caches()
             uri = build_totp_uri(sec, sess["username"])
             send_json(self, {"secret": sec, "uri": uri})
             return
@@ -938,6 +1101,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     send_json(self, {"error": "6 haneli kod doğrulanamadı. Telefon saatini kontrol et."}, status=400)
                     return
                 set_user_totp(sess["username"], user["totp_secret_enc"], enabled=True)
+                _invalidate_auth_caches()
                 log_auth_event(sess["username"], ip, "2fa_enable", "ok", "TOTP 2FA etkinleştirildi")
                 send_json(self, {"ok": True, "totp_enabled": True})
             except Exception as exc:
@@ -953,6 +1117,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     send_json(self, {"error": "Mevcut şifre yanlış."}, status=400)
                     return
                 set_user_totp(sess["username"], None, enabled=False)
+                _invalidate_auth_caches()
                 log_auth_event(sess["username"], ip, "2fa_disable", "ok", "TOTP 2FA kapatıldı")
                 send_json(self, {"ok": True, "totp_enabled": False})
             except Exception as exc:
@@ -1050,6 +1215,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     send_json(self, {"error": msg}, status=400)
                     return
                 create_or_update_auth_user(uname, hash_password(pw), role="user")
+                _invalidate_auth_caches()
                 log_auth_event(sess["username"], ip, "user_add", "ok", f"Yeni kullanıcı: {uname}")
                 send_json(self, {"ok": True, "username": uname}, status=201)
             except Exception as exc:
@@ -1172,6 +1338,7 @@ class AppHandler(BaseHTTPRequestHandler):
             uname = urllib.parse.unquote(parsed.path[len("/api/admin/users/"):]).strip().lower()
             ok = delete_auth_user(uname)
             if ok:
+                _invalidate_auth_caches()
                 log_auth_event(sess["username"], self._client_ip(), "user_del", "ok", f"Silindi: {uname}")
             send_json(self, {"ok": ok}, status=200 if ok else 400)
             return

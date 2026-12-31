@@ -871,26 +871,35 @@ def get_asset_history(symbol: str) -> dict | None:
     }
 
 
+def run_queries(conn, queries: list[tuple[str, tuple]]) -> list:
+    """Turso üzerinde birden fazla SELECT sorgusunu tek HTTP isteğinde, yerel SQLite'ta sırayla çalıştırır."""
+    if hasattr(conn, "execute_batch"):
+        return conn.execute_batch(queries)
+    return [conn.execute(sql, params) for sql, params in queries]
+
+
 def get_meta(filter_tabs: list[dict]) -> dict:
     with get_conn() as conn:
-        rows = conn.execute("SELECT categories FROM assets").fetchall()
+        c_assets, c_upd, c_runs = run_queries(conn, [
+            ("SELECT categories FROM assets", ()),
+            ("SELECT MAX(updated_at) as last_updated, COUNT(*) as priced_count FROM latest_prices", ()),
+            (
+                """
+                SELECT started_at, finished_at, total_assets, succeeded, failed, status, notes
+                FROM fetch_runs
+                ORDER BY id DESC
+                LIMIT 5
+                """,
+                (),
+            ),
+        ])
+        rows = c_assets.fetchall()
         counts = {"all": len(rows)}
         for r in rows:
             for c in json.loads(r["categories"]):
                 counts[c] = counts.get(c, 0) + 1
-
-        last_update_row = conn.execute(
-            "SELECT MAX(updated_at) as last_updated, COUNT(*) as priced_count FROM latest_prices"
-        ).fetchone()
-
-        runs = conn.execute(
-            """
-            SELECT started_at, finished_at, total_assets, succeeded, failed, status, notes
-            FROM fetch_runs
-            ORDER BY id DESC
-            LIMIT 5
-            """
-        ).fetchall()
+        last_update_row = c_upd.fetchone()
+        runs = c_runs.fetchall()
 
     tabs_out = []
     for t in filter_tabs:

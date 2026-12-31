@@ -162,6 +162,42 @@ def _split_sql_statements(script: str) -> list[str]:
     return stmts
 
 
+import http.client
+import threading
+import time
+import urllib.parse
+
+_TURSO_TLS_LOCAL = threading.local()
+
+
+def _get_pooled_conn(scheme: str, host: str, port: int | None, timeout: int):
+    pool = getattr(_TURSO_TLS_LOCAL, "conns", None)
+    if pool is None:
+        pool = {}
+        _TURSO_TLS_LOCAL.conns = pool
+    key = (scheme, host, port)
+    conn = pool.get(key)
+    if conn is None:
+        if scheme == "https":
+            conn = http.client.HTTPSConnection(host, port=port or 443, timeout=timeout)
+        else:
+            conn = http.client.HTTPConnection(host, port=port or 80, timeout=timeout)
+        pool[key] = conn
+    return conn
+
+
+def _drop_pooled_conn(scheme: str, host: str, port: int | None) -> None:
+    pool = getattr(_TURSO_TLS_LOCAL, "conns", None)
+    if not pool:
+        return
+    conn = pool.pop((scheme, host, port), None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def normalize_turso_url(raw_url: str) -> str:
     u = (raw_url or "").strip().rstrip("/")
     if u.startswith("libsql://"):
@@ -178,6 +214,11 @@ def normalize_turso_url(raw_url: str) -> str:
 class TursoConnection:
     def __init__(self, url: str, token: str, timeout: int = 20):
         self.pipeline_url = normalize_turso_url(url)
+        parsed = urllib.parse.urlparse(self.pipeline_url)
+        self._scheme = parsed.scheme or "https"
+        self._host = parsed.hostname or ""
+        self._port = parsed.port
+        self._path = parsed.path or "/v2/pipeline"
         self.token = token.strip()
         self.timeout = timeout
         self.row_factory = None  # sqlite3 uyumluluk alanı
@@ -194,41 +235,43 @@ class TursoConnection:
         requests.append({"type": "close"})
 
         payload = json.dumps({"requests": requests}).encode("utf-8")
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+            "Connection": "keep-alive",
+        }
+
         last_exc = None
+        data = None
         for attempt in range(2):
-            req = urllib.request.Request(
-                self.pipeline_url,
-                data=payload,
-                headers={
-                    "Authorization": f"Bearer {self.token}",
-                    "Content-Type": "application/json",
-                },
-                method="POST",
-            )
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                    data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                hconn = _get_pooled_conn(self._scheme, self._host, self._port, self.timeout)
+                hconn.request("POST", self._path, body=payload, headers=headers)
+                resp = hconn.getresponse()
+                raw_bytes = resp.read()
+                status = resp.status
+                if status >= 400:
+                    err_body = raw_bytes.decode("utf-8", errors="replace")[:300]
+                    if status in (502, 503, 504) and attempt == 0:
+                        _drop_pooled_conn(self._scheme, self._host, self._port)
+                        last_exc = RuntimeError(f"Turso HTTP {status}: {err_body}")
+                        time.sleep(0.25)
+                        continue
+                    raise RuntimeError(f"Turso HTTP {status}: {err_body}")
+                data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
                 last_exc = None
                 break
-            except urllib.error.HTTPError as exc:
-                err_body = exc.read().decode("utf-8", errors="replace")[:300]
-                if exc.code in (502, 503, 504) and attempt == 0:
-                    last_exc = RuntimeError(f"Turso HTTP {exc.code}: {err_body}")
-                    import time as _t
-                    _t.sleep(0.35)
-                    continue
-                raise RuntimeError(f"Turso HTTP {exc.code}: {err_body}") from exc
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except (http.client.HTTPException, TimeoutError, OSError, urllib.error.URLError) as exc:
+                _drop_pooled_conn(self._scheme, self._host, self._port)
                 last_exc = exc
                 if attempt == 0:
-                    import time as _t
-                    _t.sleep(0.35)
+                    time.sleep(0.2)
                     continue
                 raise
         if last_exc is not None:
             raise last_exc
 
-        results = data.get("results") or []
+        results = (data or {}).get("results") or []
         cursors = []
         for item in results:
             if item.get("type") == "error":
@@ -246,6 +289,14 @@ class TursoConnection:
             rc = int(res.get("affected_row_count") or 0)
             cursors.append(TursoCursor(cols, rows, lastrowid=lastrowid, rowcount=rc))
         return cursors
+
+    def execute_batch(self, queries: list[tuple[str, object]]) -> list[TursoCursor]:
+        """Birden fazla farklı SQL sorgusunu tek HTTP Keep-Alive isteğinde çalıştırır."""
+        batch = []
+        for sql, params in queries:
+            clean_sql, args = _convert_params(sql, params)
+            batch.append((clean_sql, args))
+        return self._send_batch(batch)
 
     def execute(self, sql: str, params=()) -> TursoCursor:
         # Turso bulut sunucusunda WAL pragma gerekmez / desteklenmeyebilir

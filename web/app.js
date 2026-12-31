@@ -41,6 +41,7 @@
     favorites: loadFavorites(),
     livePollTimer: null, countdownTimer: null, paperLiveTimer: null, paperFetchInFlight: false,
     pointerActive: false, lastPointerAt: 0,
+    allFundsCache: null, allFundsCacheVer: -1, lastBgMetaAt: 0, lastBgStripAt: 0, lastBgPortfolioAt: 0,
   };
 
   const el = {
@@ -562,26 +563,49 @@
     });
   }
 
-  async function fetchAssets() {
+  async function fetchAssets(reuseAllAssets = false) {
     const reqCat = state.category === "fav" ? "all" : state.category;
     const qTrim = state.query.trim();
     const p = new URLSearchParams({ category: reqCat, q: state.category === "fav" ? "" : state.query, sort: state.sortBy, dir: state.sortDir });
 
     let items = [];
     let fundItems = [];
+    const canReuseAssets = reuseAllAssets && reqCat === "all" && !qTrim && state.sortBy === "default" && state.allAssets.length > 0;
+
     if (state.category === "all") {
-      const fp = new URLSearchParams({ category: "all", q: qTrim, sort: "investor_count", dir: "desc" });
-      const [resA, resF] = await Promise.all([fetch(`/api/assets?${p}`), fetch(`/api/funds?${fp}`)]);
-      if (!resA.ok) return;
-      items = (await resA.json()).items || [];
-      if (resF.ok) {
+      const canReuseFunds = !qTrim && Array.isArray(state.allFundsCache) && state.allFundsCacheVer === state.fundsVersion;
+      const tasks = [];
+      if (!canReuseAssets) tasks.push(fetch(`/api/assets?${p}`));
+      else tasks.push(Promise.resolve(null));
+      if (!canReuseFunds) {
+        const fp = new URLSearchParams({ category: "all", q: qTrim, sort: "investor_count", dir: "desc" });
+        tasks.push(fetch(`/api/funds?${fp}`));
+      } else {
+        tasks.push(Promise.resolve(null));
+      }
+      const [resA, resF] = await Promise.all(tasks);
+      if (canReuseAssets) {
+        items = state.allAssets;
+      } else {
+        if (!resA || !resA.ok) return;
+        items = (await resA.json()).items || [];
+      }
+      if (canReuseFunds) {
+        fundItems = state.allFundsCache;
+      } else if (resF && resF.ok) {
         const fd = await resF.json();
         fundItems = fd.items || [];
+        if (!qTrim) {
+          state.allFundsCache = fundItems;
+          state.allFundsCacheVer = state.fundsVersion;
+        }
         if (typeof fd.total_cached === "number" && fd.total_cached !== state.fundsCount) {
           state.fundsCount = fd.total_cached;
           renderFilterBars();
         }
       }
+    } else if (canReuseAssets) {
+      items = state.allAssets;
     } else {
       const res = await fetch(`/api/assets?${p}`);
       if (!res.ok) return;
@@ -1659,12 +1683,12 @@
       if (el.countdownText) el.countdownText.textContent = fmtCountdown(state.nextFullInSec);
     }, 1000);
 
-    // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 3 saniyede canlı güncelle
+    // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 4 saniyede canlı güncelle
     clearInterval(state.paperLiveTimer);
     state.paperLiveTimer = setInterval(() => {
       if (document.hidden || isUserInteracting()) return;
       if (state.view === "portfolio") fetchPaperTrading(false);
-    }, 3000);
+    }, 4000);
 
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
@@ -1690,11 +1714,29 @@
         }
         if (st.data_version && st.data_version !== state.dataVersion) {
           state.dataVersion = st.data_version;
-          await Promise.all([fetchMeta(), fetchSummaryStrip()]);
-          if (isUserInteracting()) return;
-          if (state.view === "markets" && state.category !== "funds") await fetchAssets();
-          else if (state.view === "foreign") await fetchForeign();
-          else if (state.view === "portfolio") await Promise.all([fetchPaperTrading(false), fetchPortfolio()]);
+          const nowTs = Date.now();
+          const onMarketView = state.view === "markets" || state.view === "foreign";
+          if (onMarketView) {
+            await fetchSummaryStrip();
+            state.lastBgStripAt = nowTs;
+            if (nowTs - state.lastBgMetaAt > 20000) {
+              state.lastBgMetaAt = nowTs;
+              fetchMeta();
+            }
+            if (isUserInteracting()) return;
+            if (state.view === "markets" && state.category !== "funds") await fetchAssets(true);
+            else if (state.view === "foreign") await fetchForeign();
+          } else {
+            // Başka sekmedeyken üst şerit / portföyü makul aralıkla güncelle, sunucuyu yorma
+            if (state.view === "portfolio" && nowTs - state.lastBgPortfolioAt > 15000) {
+              state.lastBgPortfolioAt = nowTs;
+              fetchPortfolio();
+            }
+            if (nowTs - state.lastBgStripAt > 25000) {
+              state.lastBgStripAt = nowTs;
+              fetchSummaryStrip();
+            }
+          }
         }
         if (st.analysis_version && st.analysis_version !== state.analysisVersion) {
           state.analysisVersion = st.analysis_version;
@@ -1706,10 +1748,11 @@
         }
         if (st.funds_version && st.funds_version !== state.fundsVersion) {
           state.fundsVersion = st.funds_version;
+          state.allFundsCache = null;
           if (state.view === "markets" && state.category === "funds") await fetchFunds();
         }
       } catch {}
-    }, 3000);
+    }, 5000);
   }
 
   // Events
@@ -2144,9 +2187,11 @@
   }
 
   async function init() {
-    await fetchMeta();
     updateFundCompareBadge();
-    await Promise.all([fetchSummaryStrip(), fetchAssets(), fetchCoinSignals()]);
+    await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+    state.lastBgMetaAt = Date.now();
+    state.lastBgStripAt = Date.now();
+    await fetchAssets(true);
     startLiveLoops();
   }
   init().catch((err) => showToast(`Başlatma hatası: ${err.message}`));
