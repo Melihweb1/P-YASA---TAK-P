@@ -1,4 +1,6 @@
 data/
+.turso.env
+*.env
 .master.key
 dist/
 build/

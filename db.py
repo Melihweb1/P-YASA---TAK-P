@@ -54,7 +54,40 @@ def normalize_tr(text: str) -> str:
     return " ".join(s.split())
 
 
-def get_conn() -> sqlite3.Connection:
+def _load_turso_credentials() -> tuple[str, str]:
+    url = os.environ.get("TURSO_DATABASE_URL", "").strip()
+    token = os.environ.get("TURSO_AUTH_TOKEN", "").strip()
+    if url and token:
+        return url, token
+    env_file = os.path.join(DATA_DIR, ".turso.env")
+    if os.path.isfile(env_file):
+        try:
+            with open(env_file, "r", encoding="utf-8") as f:
+                for line in f:
+                    s = line.strip()
+                    if not s or s.startswith("#") or "=" not in s:
+                        continue
+                    k, v = s.split("=", 1)
+                    k, v = k.strip(), v.strip().strip('"').strip("'")
+                    if k == "TURSO_DATABASE_URL" and not url:
+                        url = v
+                    elif k == "TURSO_AUTH_TOKEN" and not token:
+                        token = v
+        except Exception:
+            pass
+    return url, token
+
+
+def is_cloud_db_active() -> bool:
+    u, t = _load_turso_credentials()
+    return bool(u and t)
+
+
+def get_conn():
+    u, t = _load_turso_credentials()
+    if u and t:
+        from turso_adapter import TursoConnection
+        return TursoConnection(u, t)
     os.makedirs(DATA_DIR, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=20)
     conn.row_factory = sqlite3.Row

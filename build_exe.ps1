@@ -21,6 +21,7 @@ python -m PyInstaller `
   --hidden-import "funds" `
   --hidden-import "paper_trader" `
   --hidden-import "security" `
+  --hidden-import "turso_adapter" `
   desktop_app.py
 
 Write-Host "EXE hazir: $Proje\dist\PiyasaAnalizTakip.exe" -ForegroundColor Green
