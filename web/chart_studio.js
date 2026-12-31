@@ -31,6 +31,7 @@
     compareCandles: [],
     analysis: null,
     asset: null,
+    paperMarkers: null,
     // Görünür pencere (Zoom/Pan)
     viewStart: 0,
     viewEnd: 0,
@@ -361,9 +362,13 @@
     e.title.textContent = st.symbol;
     e.ohlcInfo.textContent = "Yükleniyor…";
     try {
-      const res = await fetch(`/api/chart/${encodeURIComponent(st.symbol)}?range=${encodeURIComponent(st.range)}`);
+      const [res, mRes] = await Promise.all([
+        fetch(`/api/chart/${encodeURIComponent(st.symbol)}?range=${encodeURIComponent(st.range)}`),
+        fetch(`/api/paper/markers/${encodeURIComponent(st.symbol)}`).catch(() => null),
+      ]);
       if (!res.ok) throw new Error("Grafik alınamadı");
       const data = await res.json();
+      st.paperMarkers = (mRes && mRes.ok) ? await mRes.json() : null;
       st.asset = data.asset;
       st.candles = data.candles || [];
       st.analysis = data.analysis || null;
@@ -728,6 +733,71 @@
         ctx.fillStyle = "#e879f9"; ctx.font = "bold 10px Inter, sans-serif"; ctx.textAlign = "left";
         ctx.fillText(`Kıyas: ${st.compareSymbol}`, pad.l + 8, pad.t + 54);
       }
+    }
+
+    // Sanal İşlem Botu Gerçek Grafik İşaretçileri (Giriş / Stop / Hedef çizgileri + ▲ AL / ▼ SAT okları)
+    if (st.paperMarkers) {
+      const pm = st.paperMarkers;
+      const dateMap = new Map(candles.map((c, i) => [c.date, i]));
+
+      const drawTradeLine = (price, color, label, dash) => {
+        if (price == null || Number.isNaN(Number(price))) return;
+        const py = yAt(Number(price));
+        if (py < pad.t - 4 || py > pad.t + ch + 4) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        if (dash) ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(w - pad.r, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = "bold 10px Inter, sans-serif";
+        const tw = ctx.measureText(label).width + 10;
+        ctx.fillStyle = color;
+        ctx.fillRect(pad.l + 6, py - 9, tw, 17);
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "left";
+        ctx.fillText(label, pad.l + 11, py + 3);
+        ctx.restore();
+      };
+
+      if (pm.position) {
+        const pos = pm.position;
+        const unrlSign = pos.unrealized_try >= 0 ? "+" : "";
+        drawTradeLine(pos.entry_price, "#2962ff", `GİRİŞ ${fmtAxis(pos.entry_price, curr)} (${unrlSign}${pos.unrealized_try.toLocaleString("tr-TR", { maximumFractionDigits: 0 })} ₺)`, null);
+        if (pos.stop_price) drawTradeLine(pos.stop_price, "#ef5350", `STOP ${fmtAxis(pos.stop_price, curr)}`, [5, 4]);
+        if (pos.target_price) drawTradeLine(pos.target_price, "#26a69a", `HEDEF ${fmtAxis(pos.target_price, curr)}`, [5, 4]);
+      }
+
+      const trades = Array.isArray(pm.trades) ? pm.trades : [];
+      trades.forEach((tr) => {
+        let idx = dateMap.has(tr.date) ? dateMap.get(tr.date) : eIdx;
+        if (idx < sIdx || idx > eIdx) return;
+        const x = xAt(idx);
+        const isBuy = tr.side === "BUY";
+        const yBase = isBuy ? Math.min(pad.t + ch - 18, yAt(candles[idx].low) + 14) : Math.max(pad.t + 18, yAt(candles[idx].high) - 14);
+        ctx.save();
+        ctx.fillStyle = isBuy ? "#22c55e" : "#ef4444";
+        ctx.beginPath();
+        if (isBuy) {
+          ctx.moveTo(x, yBase - 8);
+          ctx.lineTo(x - 6, yBase + 3);
+          ctx.lineTo(x + 6, yBase + 3);
+        } else {
+          ctx.moveTo(x, yBase + 8);
+          ctx.lineTo(x - 6, yBase - 3);
+          ctx.lineTo(x + 6, yBase - 3);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = "bold 9.5px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = isBuy ? "#4ade80" : "#f87171";
+        ctx.fillText(isBuy ? "AL" : "SAT", x, isBuy ? yBase + 13 : yBase - 7);
+        ctx.restore();
+      });
     }
 
     // Görünür Yüksek / Düşük etiketleri

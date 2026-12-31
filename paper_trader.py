@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-Sanal Otomatik İşlem Botu (Paper Trading — %100 Risksiz Simülasyon).
+Sanal Otomatik İşlem Botu (Paper Trading — ₺100.000 TL, %100 Risksiz).
 Gerçek para veya borsa API anahtarı KULLANMAZ.
-Canlı Binance fiyatları ve coin_signals (1h / 1d) indikatör sinyalleriyle
-komisyon, stop-loss, take-profit ve günlük zarar limiti (kill-switch) dahil
-sanal alım-satım yürütür.
+Canlı Binance fiyatları (USD/TRY ile anlık TL karşılığı) ve coin_signals (1h / 1d)
+indikatör + destek/direnç seviyeleriyle gerçek grafikte AL/SAT işaretçili sanal işlem yapar.
 """
 from datetime import datetime, timezone
 
@@ -12,13 +11,13 @@ from db import get_conn, get_latest_coin_scan, get_latest_price_value
 
 DEFAULT_CONFIG = {
     "enabled": False,
-    "timeframe": "1d",
-    "initial_cash": 10000.0,
-    "cash": 10000.0,
-    "order_size_usd": 1000.0,
+    "timeframe": "1h",
+    "initial_cash": 100000.0,
+    "cash": 100000.0,
+    "order_size_usd": 15000.0,  # TL cinsinden işlem tutarı (geriye dönük sütun adı korunur)
     "max_positions": 5,
-    "stop_loss_pct": 5.0,
-    "take_profit_pct": 10.0,
+    "stop_loss_pct": 4.0,
+    "take_profit_pct": 8.0,
     "commission_pct": 0.1,
     "daily_loss_limit_pct": 8.0,
 }
@@ -26,6 +25,11 @@ DEFAULT_CONFIG = {
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+
+
+def _get_usd_try() -> float:
+    val = get_latest_price_value("USD/TRY")
+    return float(val) if val and float(val) > 0 else 50.0
 
 
 def ensure_paper_account(owner: str) -> dict:
@@ -48,12 +52,31 @@ def ensure_paper_account(owner: str) -> dict:
                     DEFAULT_CONFIG["order_size_usd"], DEFAULT_CONFIG["max_positions"],
                     DEFAULT_CONFIG["stop_loss_pct"], DEFAULT_CONFIG["take_profit_pct"],
                     DEFAULT_CONFIG["commission_pct"], DEFAULT_CONFIG["daily_loss_limit_pct"],
-                    None, "Hazır — sanal bakiye $10.000", now,
+                    None, "Hazır — sanal bakiye 100.000 ₺ (Kısa Vade 1H)", now,
                 ),
             )
             row = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
+        else:
+            # Eski boş $10.000 varsayılan hesap varsa 100.000 ₺ kısa vade moduna yükselt
+            t_cnt = conn.execute("SELECT COUNT(*) FROM paper_trades WHERE owner = ?", (own,)).fetchone()[0]
+            p_cnt = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE owner = ?", (own,)).fetchone()[0]
+            if t_cnt == 0 and p_cnt == 0 and float(row["initial_cash"]) == 10000.0 and float(row["cash"]) == 10000.0:
+                now = _now_iso()
+                conn.execute(
+                    """
+                    UPDATE paper_accounts
+                    SET timeframe = '1h', initial_cash = 100000.0, cash = 100000.0,
+                        order_size_usd = 15000.0, stop_loss_pct = 4.0, take_profit_pct = 8.0,
+                        last_note = 'Hazır — sanal bakiye 100.000 ₺ (Kısa Vade 1H)', updated_at = ?
+                    WHERE owner = ?
+                    """,
+                    (now, own),
+                )
+                row = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
     d = dict(row)
     d["enabled"] = bool(d["enabled"])
+    d["currency"] = "TRY"
+    d["order_size_try"] = float(d["order_size_usd"])
     return d
 
 
@@ -62,8 +85,9 @@ def update_paper_config(owner: str, updates: dict) -> dict:
     enabled = bool(updates.get("enabled", acc["enabled"]))
     tf = str(updates.get("timeframe", acc["timeframe"])).lower()
     if tf not in ("1h", "1d"):
-        tf = "1d"
-    order_size = max(50.0, min(100000.0, float(updates.get("order_size_usd", acc["order_size_usd"]))))
+        tf = "1h"
+    raw_order = updates.get("order_size_try", updates.get("order_size_usd", acc["order_size_usd"]))
+    order_size = max(500.0, min(5000000.0, float(raw_order)))
     max_pos = max(1, min(20, int(updates.get("max_positions", acc["max_positions"]))))
     sl = max(0.5, min(50.0, float(updates.get("stop_loss_pct", acc["stop_loss_pct"]))))
     tp = max(0.5, min(200.0, float(updates.get("take_profit_pct", acc["take_profit_pct"]))))
@@ -85,9 +109,9 @@ def update_paper_config(owner: str, updates: dict) -> dict:
     return ensure_paper_account(owner)
 
 
-def reset_paper_account(owner: str, initial_cash: float = 10000.0) -> dict:
+def reset_paper_account(owner: str, initial_cash: float = 100000.0) -> dict:
     own = (owner or "admin").strip().lower()
-    cap = max(100.0, min(1000000.0, float(initial_cash or 10000.0)))
+    cap = max(1000.0, min(10000000.0, float(initial_cash or 100000.0)))
     ensure_paper_account(own)
     now = _now_iso()
     with get_conn() as conn:
@@ -99,18 +123,48 @@ def reset_paper_account(owner: str, initial_cash: float = 10000.0) -> dict:
             SET initial_cash = ?, cash = ?, last_run_at = ?, last_note = ?, updated_at = ?
             WHERE owner = ?
             """,
-            (cap, cap, now, f"Hesap sıfırlandı (${cap:,.2f})", now, own),
+            (cap, cap, now, f"Hesap sıfırlandı ({cap:,.2f} ₺)", now, own),
         )
     return get_paper_summary(own)
 
 
-def _execute_buy(conn, acc: dict, symbol: str, price: float, amount_usd: float, reason: str, signal_score: float | None = None) -> bool:
+def _clamp_levels(price_usd: float, stop_sig: float | None, target_sig: float | None, sl_pct: float, tp_pct: float) -> tuple[float, float]:
+    """İndikatör destek/direnç seviyelerini güvenli aralıkta kullanır, yoksa % stop/hedefe döner."""
+    default_stop = price_usd * (1.0 - sl_pct / 100.0)
+    default_target = price_usd * (1.0 + tp_pct / 100.0)
+
+    stop_p = default_stop
+    if stop_sig and 0 < float(stop_sig) < price_usd:
+        dist = (price_usd - float(stop_sig)) / price_usd * 100.0
+        if 0.8 <= dist <= 18.0:
+            stop_p = float(stop_sig)
+
+    target_p = default_target
+    if target_sig and float(target_sig) > price_usd:
+        dist = (float(target_sig) - price_usd) / price_usd * 100.0
+        if 1.0 <= dist <= 35.0:
+            target_p = float(target_sig)
+
+    return stop_p, target_p
+
+
+def _execute_buy(
+    conn,
+    acc: dict,
+    symbol: str,
+    price_usd: float,
+    amount_try: float,
+    reason: str,
+    signal_score: float | None = None,
+    stop_override_usd: float | None = None,
+    target_override_usd: float | None = None,
+) -> bool:
     sym = symbol.upper().strip()
-    if price <= 0 or amount_usd <= 0:
+    if price_usd <= 0 or amount_try <= 0:
         return False
-    cur_cash = float(acc["cash"])
-    spend = min(amount_usd, cur_cash)
-    if spend < 20.0:
+    cur_cash_try = float(acc["cash"])
+    spend_try = min(amount_try, cur_cash_try)
+    if spend_try < 250.0:
         return False
     existing = conn.execute(
         "SELECT id FROM paper_positions WHERE owner = ? AND symbol = ?",
@@ -119,12 +173,17 @@ def _execute_buy(conn, acc: dict, symbol: str, price: float, amount_usd: float, 
     if existing:
         return False
 
+    usd_try = _get_usd_try()
     comm_rate = float(acc["commission_pct"]) / 100.0
-    fee = spend * comm_rate
-    net_usd = spend - fee
-    qty = net_usd / price
-    stop_price = price * (1.0 - float(acc["stop_loss_pct"]) / 100.0)
-    target_price = price * (1.0 + float(acc["take_profit_pct"]) / 100.0)
+    fee_try = spend_try * comm_rate
+    net_try = spend_try - fee_try
+    price_try = price_usd * usd_try
+    qty = net_try / price_try
+
+    stop_price_usd, target_price_usd = _clamp_levels(
+        price_usd, stop_override_usd, target_override_usd,
+        float(acc["stop_loss_pct"]), float(acc["take_profit_pct"]),
+    )
     now = _now_iso()
 
     conn.execute(
@@ -134,7 +193,7 @@ def _execute_buy(conn, acc: dict, symbol: str, price: float, amount_usd: float, 
             stop_price, target_price, signal_score, reason, opened_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (acc["owner"], sym, qty, price, spend, fee, stop_price, target_price, signal_score, reason, now),
+        (acc["owner"], sym, qty, price_usd, spend_try, fee_try, stop_price_usd, target_price_usd, signal_score, reason, now),
     )
     conn.execute(
         """
@@ -143,22 +202,23 @@ def _execute_buy(conn, acc: dict, symbol: str, price: float, amount_usd: float, 
             realized_pnl, reason, created_at
         ) VALUES (?, ?, 'BUY', ?, ?, ?, ?, NULL, ?, ?)
         """,
-        (acc["owner"], sym, qty, price, spend, fee, reason, now),
+        (acc["owner"], sym, qty, price_usd, spend_try, fee_try, reason, now),
     )
-    new_cash = cur_cash - spend
+    new_cash = cur_cash_try - spend_try
     conn.execute("UPDATE paper_accounts SET cash = ?, updated_at = ? WHERE owner = ?", (new_cash, now, acc["owner"]))
     acc["cash"] = new_cash
     return True
 
 
-def _execute_sell(conn, acc: dict, pos_row, price: float, reason: str) -> float:
+def _execute_sell(conn, acc: dict, pos_row, price_usd: float, reason: str) -> float:
     qty = float(pos_row["quantity"])
-    cost_usd = float(pos_row["cost_usd"])
+    cost_try = float(pos_row["cost_usd"])
+    usd_try = _get_usd_try()
     comm_rate = float(acc["commission_pct"]) / 100.0
-    gross = qty * price
-    fee = gross * comm_rate
-    proceeds = gross - fee
-    pnl = proceeds - cost_usd
+    gross_try = qty * (price_usd * usd_try)
+    fee_try = gross_try * comm_rate
+    proceeds_try = gross_try - fee_try
+    pnl_try = proceeds_try - cost_try
     now = _now_iso()
 
     conn.execute("DELETE FROM paper_positions WHERE id = ? AND owner = ?", (pos_row["id"], acc["owner"]))
@@ -169,37 +229,48 @@ def _execute_sell(conn, acc: dict, pos_row, price: float, reason: str) -> float:
             realized_pnl, reason, created_at
         ) VALUES (?, ?, 'SELL', ?, ?, ?, ?, ?, ?, ?)
         """,
-        (acc["owner"], pos_row["symbol"], qty, price, gross, fee, pnl, reason, now),
+        (acc["owner"], pos_row["symbol"], qty, price_usd, gross_try, fee_try, pnl_try, reason, now),
     )
-    new_cash = float(acc["cash"]) + proceeds
+    new_cash = float(acc["cash"]) + proceeds_try
     conn.execute("UPDATE paper_accounts SET cash = ?, updated_at = ? WHERE owner = ?", (new_cash, now, acc["owner"]))
     acc["cash"] = new_cash
-    return pnl
+    return pnl_try
 
 
-def manual_paper_buy(owner: str, symbol: str, amount_usd: float) -> tuple[bool, str]:
+def manual_paper_buy(owner: str, symbol: str, amount_try: float) -> tuple[bool, str]:
     acc = ensure_paper_account(owner)
     sym = (symbol or "").upper().strip()
-    price = get_latest_price_value(sym)
-    if not price or price <= 0:
+    price_usd = get_latest_price_value(sym)
+    if not price_usd or price_usd <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
-    if amount_usd <= 0:
+    if amount_try <= 0:
         return False, "Tutar sıfırdan büyük olmalıdır."
+    # Varsa canlı indikatör destek/direnç seviyelerini stop/hedef olarak al
+    scan_all = get_latest_coin_scan(action_filter="all", timeframe=acc["timeframe"]).get("items", [])
+    sig = next((x for x in scan_all if x["symbol"] == sym), None)
+    stop_ov = sig.get("stop_price") if sig else None
+    target_ov = sig.get("target_price") if sig else None
     with get_conn() as conn:
         cnt = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchone()[0]
         if cnt >= int(acc["max_positions"]):
             return False, f"Maksimum açık pozisyon limitine ({acc['max_positions']}) ulaşıldı."
-        ok = _execute_buy(conn, acc, sym, float(price), float(amount_usd), "Manuel Alım")
+        ok = _execute_buy(
+            conn, acc, sym, float(price_usd), float(amount_try),
+            "Manuel Alım" + (f" ({acc['timeframe']} seviye)" if sig else ""),
+            signal_score=float(sig["score"]) if (sig and sig.get("score") is not None) else None,
+            stop_override_usd=stop_ov,
+            target_override_usd=target_ov,
+        )
         if not ok:
-            return False, "Yetersiz sanal nakit veya bu coin zaten portföyde açık."
-    return True, f"{sym} sanal olarak alındı (${amount_usd:,.2f})."
+            return False, "Yetersiz sanal nakit veya bu coin zaten açık."
+    return True, f"{sym} sanal olarak alındı ({amount_try:,.2f} ₺) — grafikte AL işareti ve stop/hedef çizildi."
 
 
 def manual_paper_sell(owner: str, symbol: str) -> tuple[bool, str]:
     acc = ensure_paper_account(owner)
     sym = (symbol or "").upper().strip()
-    price = get_latest_price_value(sym)
-    if not price or price <= 0:
+    price_usd = get_latest_price_value(sym)
+    if not price_usd or price_usd <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
     with get_conn() as conn:
         pos = conn.execute(
@@ -208,15 +279,15 @@ def manual_paper_sell(owner: str, symbol: str) -> tuple[bool, str]:
         ).fetchone()
         if not pos:
             return False, f"'{sym}' için açık sanal pozisyon bulunamadı."
-        pnl = _execute_sell(conn, acc, pos, float(price), "Manuel Satış")
-    return True, f"{sym} kapatıldı (K/Z: {pnl:+,.2f} $)."
+        pnl_try = _execute_sell(conn, acc, pos, float(price_usd), "Manuel Satış")
+    return True, f"{sym} kapatıldı (K/Z: {pnl_try:+,.2f} ₺) — grafikte SAT işareti eklendi."
 
 
 def run_paper_cycle(owner: str, force: bool = False) -> dict:
     """
     Tek bir otomatik sanal işlem turu çalıştırır:
       1. Stop-Loss, Take-Profit ve SATILIR sinyali olan pozisyonları kapatır.
-      2. Günlük zarar limiti (kill-switch) aşılmadıysa en yüksek skorlu ALINIR coinlerini açar.
+      2. Kill-switch aşılmadıysa en yüksek skorlu ALINIR coinlerini gerçek destek/direnç stop/hedefiyle açar.
     """
     acc = ensure_paper_account(owner)
     if not force and not acc["enabled"]:
@@ -232,26 +303,24 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
 
     with get_conn() as conn:
         positions = conn.execute("SELECT * FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchall()
-        # 1) Açık pozisyon çıkış kontrolleri
         for pos in positions:
             sym = pos["symbol"]
-            price = get_latest_price_value(sym)
-            if not price or price <= 0:
+            price_usd = get_latest_price_value(sym)
+            if not price_usd or price_usd <= 0:
                 continue
-            price = float(price)
+            price_usd = float(price_usd)
             sig = sig_map.get(sym)
             sell_reason = None
-            if pos["stop_price"] and price <= float(pos["stop_price"]):
+            if pos["stop_price"] and price_usd <= float(pos["stop_price"]):
                 sell_reason = "Stop-Loss"
-            elif pos["target_price"] and price >= float(pos["target_price"]):
+            elif pos["target_price"] and price_usd >= float(pos["target_price"]):
                 sell_reason = "Take-Profit"
             elif sig and sig.get("action") == "sell":
                 sell_reason = f"SATILIR sinyali ({tf})"
             if sell_reason:
-                pnl = _execute_sell(conn, acc, pos, price, sell_reason)
-                closed.append({"symbol": sym, "reason": sell_reason, "pnl": round(pnl, 2)})
+                pnl_try = _execute_sell(conn, acc, pos, price_usd, sell_reason)
+                closed.append({"symbol": sym, "reason": sell_reason, "pnl_try": round(pnl_try, 2)})
 
-        # 2) Günlük zarar limiti (kill-switch)
         row_loss = conn.execute(
             """
             SELECT COALESCE(SUM(realized_pnl), 0) AS today_pnl
@@ -264,9 +333,8 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
         max_daily_loss = -abs(float(acc["initial_cash"]) * float(acc["daily_loss_limit_pct"]) / 100.0)
 
         if today_pnl <= max_daily_loss:
-            note_parts.append(f"Kill-Switch aktif (günlük K/Z {today_pnl:+.2f} $)")
+            note_parts.append(f"Kill-Switch aktif (günlük K/Z {today_pnl:+,.2f} ₺)")
         else:
-            # 3) Yeni ALINIR sinyalleri
             open_rows = conn.execute("SELECT symbol FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchall()
             open_syms = {r["symbol"] for r in open_rows}
             open_cnt = len(open_syms)
@@ -278,24 +346,26 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
             for cand in buy_cands:
                 if open_cnt >= int(acc["max_positions"]):
                     break
-                if float(acc["cash"]) < 25.0:
+                if float(acc["cash"]) < 250.0:
                     break
                 sym = cand["symbol"]
-                price = get_latest_price_value(sym)
-                if not price or price <= 0:
+                price_usd = get_latest_price_value(sym)
+                if not price_usd or price_usd <= 0:
                     continue
                 ok = _execute_buy(
                     conn,
                     acc,
                     sym,
-                    float(price),
+                    float(price_usd),
                     float(acc["order_size_usd"]),
                     f"ALINIR sinyali ({tf})",
                     signal_score=float(cand.get("score") or 0),
+                    stop_override_usd=cand.get("stop_price"),
+                    target_override_usd=cand.get("target_price"),
                 )
                 if ok:
                     open_cnt += 1
-                    opened.append({"symbol": sym, "price": round(float(price), 6), "score": cand.get("score")})
+                    opened.append({"symbol": sym, "price_usd": round(float(price_usd), 6), "score": cand.get("score")})
 
         now = _now_iso()
         if closed:
@@ -303,7 +373,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
         if opened:
             note_parts.append(f"{len(opened)} alım")
         if not note_parts:
-            note_parts.append(f"Kontrol edildi ({tf}) — yeni işlem koşulu oluşmadı")
+            note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
         note = " · ".join(note_parts)
         conn.execute(
             "UPDATE paper_accounts SET last_run_at = ?, last_note = ?, updated_at = ? WHERE owner = ?",
@@ -326,8 +396,59 @@ def run_paper_cycles_for_enabled_users() -> int:
     return ran
 
 
+def get_paper_chart_markers(owner: str, symbol: str) -> dict:
+    """Gerçek mum grafiği üzerine çizilecek açık pozisyon seviyeleri + AL/SAT oklarını döndürür."""
+    own = (owner or "admin").strip().lower()
+    sym = (symbol or "").upper().strip()
+    ensure_paper_account(own)
+    usd_try = _get_usd_try()
+    with get_conn() as conn:
+        pos = conn.execute(
+            "SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?",
+            (own, sym),
+        ).fetchone()
+        trades = conn.execute(
+            "SELECT side, price, quantity, gross_usd, realized_pnl, reason, created_at FROM paper_trades WHERE owner = ? AND symbol = ? ORDER BY id ASC",
+            (own, sym),
+        ).fetchall()
+
+    pos_out = None
+    if pos:
+        live_usd = float(get_latest_price_value(sym) or pos["entry_price"])
+        mkt_try = float(pos["quantity"]) * (live_usd * usd_try)
+        unrl_try = mkt_try - float(pos["cost_usd"])
+        unrl_pct = (unrl_try / float(pos["cost_usd"]) * 100.0) if float(pos["cost_usd"]) > 0 else 0.0
+        pos_out = {
+            "symbol": sym,
+            "entry_price": float(pos["entry_price"]),
+            "stop_price": float(pos["stop_price"]) if pos["stop_price"] else None,
+            "target_price": float(pos["target_price"]) if pos["target_price"] else None,
+            "cost_try": round(float(pos["cost_usd"]), 2),
+            "unrealized_try": round(unrl_try, 2),
+            "unrealized_pct": round(unrl_pct, 2),
+            "reason": pos["reason"],
+            "opened_at": pos["opened_at"],
+            "opened_date": (pos["opened_at"] or "")[:10],
+        }
+
+    markers = [
+        {
+            "side": t["side"],
+            "price": float(t["price"]),
+            "date": (t["created_at"] or "")[:10],
+            "created_at": t["created_at"],
+            "gross_try": round(float(t["gross_usd"]), 2),
+            "realized_pnl_try": round(float(t["realized_pnl"]), 2) if t["realized_pnl"] is not None else None,
+            "reason": t["reason"],
+        }
+        for t in trades
+    ]
+    return {"symbol": sym, "position": pos_out, "trades": markers}
+
+
 def get_paper_summary(owner: str) -> dict:
     acc = ensure_paper_account(owner)
+    usd_try = _get_usd_try()
     with get_conn() as conn:
         pos_rows = conn.execute(
             "SELECT * FROM paper_positions WHERE owner = ? ORDER BY opened_at DESC",
@@ -342,8 +463,7 @@ def get_paper_summary(owner: str) -> dict:
             SELECT
                 COUNT(*) AS closed_count,
                 SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) AS win_count,
-                COALESCE(SUM(realized_pnl), 0) AS realized_total,
-                COALESCE(SUM(fee_usd), 0) AS total_fees
+                COALESCE(SUM(realized_pnl), 0) AS realized_total
             FROM paper_trades
             WHERE owner = ? AND side = 'SELL'
             """,
@@ -355,41 +475,44 @@ def get_paper_summary(owner: str) -> dict:
         ).fetchone()
 
     positions = []
-    pos_value_total = 0.0
-    unrealized_total = 0.0
+    pos_value_try = 0.0
+    unrealized_try = 0.0
     for r in pos_rows:
         p = dict(r)
-        live = get_latest_price_value(p["symbol"]) or p["entry_price"]
-        live = float(live)
-        mkt_val = float(p["quantity"]) * live
-        unrl = mkt_val - float(p["cost_usd"])
-        unrl_pct = (unrl / float(p["cost_usd"]) * 100.0) if float(p["cost_usd"]) > 0 else 0.0
-        pos_value_total += mkt_val
-        unrealized_total += unrl
-        p["live_price"] = live
-        p["market_value"] = round(mkt_val, 2)
-        p["unrealized_pnl"] = round(unrl, 2)
+        live_usd = float(get_latest_price_value(p["symbol"]) or p["entry_price"])
+        mkt_val_try = float(p["quantity"]) * (live_usd * usd_try)
+        cost_try = float(p["cost_usd"])
+        unrl_try = mkt_val_try - cost_try
+        unrl_pct = (unrl_try / cost_try * 100.0) if cost_try > 0 else 0.0
+        pos_value_try += mkt_val_try
+        unrealized_try += unrl_try
+        p["live_price"] = live_usd
+        p["cost_try"] = round(cost_try, 2)
+        p["market_value"] = round(mkt_val_try, 2)
+        p["unrealized_pnl"] = round(unrl_try, 2)
         p["unrealized_pct"] = round(unrl_pct, 2)
         positions.append(p)
 
-    cash = float(acc["cash"])
-    initial = float(acc["initial_cash"])
-    total_equity = cash + pos_value_total
-    net_pnl = total_equity - initial
-    net_pnl_pct = (net_pnl / initial * 100.0) if initial > 0 else 0.0
+    cash_try = float(acc["cash"])
+    initial_try = float(acc["initial_cash"])
+    total_equity_try = cash_try + pos_value_try
+    net_pnl_try = total_equity_try - initial_try
+    net_pnl_pct = (net_pnl_try / initial_try * 100.0) if initial_try > 0 else 0.0
     closed_cnt = int(stats_row["closed_count"] or 0)
     win_cnt = int(stats_row["win_count"] or 0)
 
     return {
+        "currency": "TRY",
+        "usd_try": round(usd_try, 4),
         "config": acc,
         "kpis": {
-            "total_equity": round(total_equity, 2),
-            "cash": round(cash, 2),
-            "positions_value": round(pos_value_total, 2),
-            "initial_cash": round(initial, 2),
-            "net_pnl": round(net_pnl, 2),
+            "total_equity": round(total_equity_try, 2),
+            "cash": round(cash_try, 2),
+            "positions_value": round(pos_value_try, 2),
+            "initial_cash": round(initial_try, 2),
+            "net_pnl": round(net_pnl_try, 2),
             "net_pnl_pct": round(net_pnl_pct, 2),
-            "unrealized_pnl": round(unrealized_total, 2),
+            "unrealized_pnl": round(unrealized_try, 2),
             "realized_pnl": round(float(stats_row["realized_total"] or 0.0), 2),
             "total_fees": round(float(all_fees_row["f"] or 0.0), 2),
             "closed_trades": closed_cnt,

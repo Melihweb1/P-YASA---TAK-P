@@ -69,6 +69,7 @@ from fetcher import run_crypto_fast, run_fetch
 from funds import FUND_CATEGORIES, fetch_fund_live, refresh_curated_funds, sync_all_tefas_funds
 from news import get_news_payload
 from paper_trader import (
+    get_paper_chart_markers,
     get_paper_summary,
     manual_paper_buy,
     manual_paper_sell,
@@ -730,6 +731,11 @@ class AppHandler(BaseHTTPRequestHandler):
             send_json(self, get_paper_summary(owner=sess["username"]))
             return
 
+        if path.startswith("/api/paper/markers/"):
+            sym = urllib.parse.unquote(path[len("/api/paper/markers/"):]).upper().strip()
+            send_json(self, get_paper_chart_markers(owner=sess["username"], symbol=sym))
+            return
+
         if path == "/api/news":
             cat = qs.get("category", ["all"])[0]
             force = qs.get("force", ["0"])[0] == "1"
@@ -1082,7 +1088,7 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 body = read_json_body(self)
                 sym = str(body.get("symbol", "")).strip().upper()
-                amt = float(body.get("amount_usd", 0))
+                amt = float(body.get("amount_try", body.get("amount_usd", 0)))
                 ok, msg = manual_paper_buy(sess["username"], sym, amt)
                 send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
             except Exception as exc:
@@ -1102,7 +1108,7 @@ class AppHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/paper/reset":
             try:
                 body = read_json_body(self)
-                cap = float(body.get("initial_cash", 10000))
+                cap = float(body.get("initial_cash", 100000))
                 send_json(self, reset_paper_account(sess["username"], cap))
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
