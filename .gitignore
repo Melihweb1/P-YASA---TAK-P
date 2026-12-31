@@ -1,0 +1,15 @@
+data/
+.master.key
+dist/
+build/
+__pycache__/
+*.pyc
+*.pyo
+*.spec
+*.exe
+*.lnk
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.csv

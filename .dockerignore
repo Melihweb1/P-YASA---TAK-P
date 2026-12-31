@@ -1,0 +1,10 @@
+data/
+dist/
+build/
+__pycache__/
+*.pyc
+*.spec
+*.exe
+*.lnk
+*.log
+.git/

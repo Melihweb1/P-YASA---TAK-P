@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: piyasa-analiz-takip
+    env: docker
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /api/auth/status
+    envVars:
+      - key: PIYASA_HOST
+        value: 0.0.0.0
+      - key: PIYASA_MASTER_KEY
+        generateValue: true
+    disk:
+      name: piyasa-data
+      mountPath: /app/data
+      sizeGB: 1

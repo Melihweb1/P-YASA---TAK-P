@@ -1,0 +1,617 @@
+# -*- coding: utf-8 -*-
+"""
+Günlük ve anlık piyasa verisi çekme servisi (yalnızca Python standart kütüphanesi).
+Kaynaklar:
+  - Binance Public API (kripto paralar - CoinGecko yedekli)
+  - Yahoo Finance Chart v8 API (BIST 30, BIST 100, Döviz, Altın/Maden Ons, Endeksler, ABD hisseleri)
+  - Spot ons ve USD/TRY üzerinden Gram / Çeyrek / Yarım / Tam / Cumhuriyet Altını ve Gram Gümüş hesaplaması
+"""
+import csv
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+
+from assets import COIN_LIST, DERIVED_METALS, build_catalog
+from db import (
+    DATA_DIR,
+    get_conn,
+    get_latest_price_value,
+    init_db,
+    query_assets,
+    sync_catalog,
+    update_live_price,
+    upsert_price,
+)
+
+TROY_OUNCE_GRAMS = 31.1034768
+
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json,text/plain,*/*",
+}
+
+COINGECKO_IDS = {
+    "BTC": "bitcoin",
+    "ETH": "ethereum",
+    "BNB": "binancecoin",
+    "SOL": "solana",
+    "XRP": "ripple",
+    "ADA": "cardano",
+    "DOGE": "dogecoin",
+    "AVAX": "avalanche-2",
+    "TRX": "tron",
+    "DOT": "polkadot",
+    "LINK": "chainlink",
+    "LTC": "litecoin",
+    "POL": "polygon-ecosystem-token",
+    "UNI": "uniswap",
+    "ATOM": "cosmos",
+    "NEAR": "near",
+    "APT": "aptos",
+    "ARB": "arbitrum",
+    "OP": "optimism",
+    "SUI": "sui",
+    "INJ": "injective-protocol",
+    "FET": "fetch-ai",
+    "RENDER": "render-token",
+    "FIL": "filecoin",
+    "AAVE": "aave",
+    "SHIB": "shiba-inu",
+    "PEPE": "pepe",
+    "XLM": "stellar",
+    "ALGO": "algorand",
+    "HBAR": "hedera-hashgraph",
+    "ETC": "ethereum-classic",
+    "BCH": "bitcoin-cash",
+    "ICP": "internet-computer",
+    "GRT": "the-graph",
+    "STX": "blockstack",
+    "RUNE": "thorchain",
+    "TON": "the-open-network",
+    "WIF": "dogwifcoin",
+    "BONK": "bonk",
+    "SEI": "sei-network",
+}
+
+
+def http_get_json(url: str, timeout: int = 12):
+    req = urllib.request.Request(url, headers=DEFAULT_HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", errors="replace")
+        return json.loads(raw)
+
+
+def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
+    ticker = urllib.parse.quote(asset["source_symbol"], safe="")
+    urls = [
+        f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1mo",
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=1mo",
+    ]
+    last_err = None
+    for url in urls:
+        try:
+            data = http_get_json(url, timeout=12)
+            result = (data.get("chart") or {}).get("result") or []
+            if not result:
+                last_err = "empty result"
+                continue
+            r0 = result[0]
+            meta = r0.get("meta") or {}
+            timestamps = r0.get("timestamp") or []
+            quotes = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
+            closes = quotes.get("close") or []
+            highs = quotes.get("high") or []
+            lows = quotes.get("low") or []
+            volumes = quotes.get("volume") or []
+
+            sparkline = []
+            valid_closes = []
+            for idx, ts in enumerate(timestamps):
+                c = closes[idx] if idx < len(closes) else None
+                if c is not None and c > 0:
+                    dt_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+                    sparkline.append({"date": dt_str, "value": float(c)})
+                    valid_closes.append(float(c))
+
+            price = meta.get("regularMarketPrice")
+            if price is None and valid_closes:
+                price = valid_closes[-1]
+            if price is None:
+                last_err = "no price"
+                continue
+
+            # Yahoo chart meta.chartPreviousClose sometimes points to start of range (1mo),
+            # so use meta.previousClose or penultimate daily close for accurate 1-day change.
+            prev_close = meta.get("previousClose")
+            if prev_close is None or prev_close <= 0:
+                if len(valid_closes) >= 2:
+                    prev_close = valid_closes[-2]
+                else:
+                    prev_close = meta.get("chartPreviousClose")
+
+            day_high = meta.get("regularMarketDayHigh")
+            if day_high is None and highs:
+                last_h = next((h for h in reversed(highs) if h is not None), None)
+                day_high = last_h
+
+            day_low = meta.get("regularMarketDayLow")
+            if day_low is None and lows:
+                last_l = next((l for l in reversed(lows) if l is not None), None)
+                day_low = last_l
+
+            volume = meta.get("regularMarketVolume")
+            if volume is None and volumes:
+                last_v = next((v for v in reversed(volumes) if v is not None), None)
+                volume = last_v
+
+            return asset["symbol"], {
+                "price": float(price),
+                "prev_close": float(prev_close) if prev_close else None,
+                "day_high": float(day_high) if day_high else None,
+                "day_low": float(day_low) if day_low else None,
+                "volume": float(volume) if volume is not None else None,
+                "currency": asset["currency"],
+                "sparkline": sparkline,
+            }, None
+        except Exception as exc:
+            last_err = str(exc)
+
+    return asset["symbol"], None, last_err
+
+
+def fetch_binance_klines(pair: str) -> list[dict]:
+    try:
+        url = f"https://api.binance.com/api/v3/klines?symbol={pair}&interval=1d&limit=21"
+        rows = http_get_json(url, timeout=8)
+        out = []
+        for row in rows:
+            ts_ms = int(row[0])
+            close_p = float(row[4])
+            dt_str = datetime.fromtimestamp(ts_ms / 1000.0, tz=timezone.utc).strftime("%Y-%m-%d")
+            out.append({"date": dt_str, "value": close_p})
+        return out
+    except Exception:
+        return []
+
+
+def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list[str]]:
+    """Binance'ten toplu kripto verisi çeker; hata olursa CoinGecko'ya düşer."""
+    results: dict[str, dict] = {}
+    errors: list[str] = []
+    pairs = {pair: sym for sym, _name, pair, _aliases in COIN_LIST}
+
+    try:
+        symbols_param = urllib.parse.quote(json.dumps(list(pairs.keys()), separators=(",", ":")))
+        url = f"https://api.binance.com/api/v3/ticker/24hr?symbols={symbols_param}"
+        data = http_get_json(url, timeout=15)
+        if isinstance(data, list) and data:
+            for item in data:
+                pair = item.get("symbol")
+                sym = pairs.get(pair)
+                if not sym:
+                    continue
+                price = float(item["lastPrice"])
+                prev_close = float(item["prevClosePrice"]) if item.get("prevClosePrice") else None
+                if not prev_close and item.get("openPrice"):
+                    prev_close = float(item["openPrice"])
+                results[sym] = {
+                    "price": price,
+                    "prev_close": prev_close,
+                    "day_high": float(item["highPrice"]) if item.get("highPrice") else None,
+                    "day_low": float(item["lowPrice"]) if item.get("lowPrice") else None,
+                    "volume": float(item["quoteVolume"]) if item.get("quoteVolume") else None,
+                    "currency": "USD",
+                    "sparkline": [],
+                    "_pair": pair,
+                }
+
+            # Sparkline için günlük mumları paralel çek (hızlı canlı güncellemede atlanır)
+            if with_klines:
+                with ThreadPoolExecutor(max_workers=8) as ex:
+                    fut_map = {
+                        ex.submit(fetch_binance_klines, info["_pair"]): sym
+                        for sym, info in results.items()
+                    }
+                    for fut in as_completed(fut_map):
+                        sym = fut_map[fut]
+                        klines = fut.result()
+                        if klines:
+                            results[sym]["sparkline"] = klines
+
+            for info in results.values():
+                info.pop("_pair", None)
+    except Exception as exc:
+        errors.append(f"Binance toplu hata: {exc}")
+
+    # Eksik kalan coin varsa CoinGecko ile yedekle
+    missing = [sym for sym, _name, _pair, _aliases in COIN_LIST if sym not in results and sym in COINGECKO_IDS]
+    if missing:
+        try:
+            ids_str = ",".join(COINGECKO_IDS[s] for s in missing)
+            url = (
+                f"https://api.coingecko.com/api/v3/simple/price"
+                f"?ids={ids_str}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true"
+            )
+            cg = http_get_json(url, timeout=15)
+            for sym in missing:
+                cg_id = COINGECKO_IDS[sym]
+                entry = cg.get(cg_id)
+                if not entry or entry.get("usd") is None:
+                    continue
+                price = float(entry["usd"])
+                chg_pct = entry.get("usd_24h_change")
+                prev_close = None
+                if chg_pct is not None and chg_pct > -100:
+                    prev_close = price / (1.0 + (float(chg_pct) / 100.0))
+                results[sym] = {
+                    "price": price,
+                    "prev_close": prev_close,
+                    "day_high": None,
+                    "day_low": None,
+                    "volume": float(entry["usd_24h_vol"]) if entry.get("usd_24h_vol") is not None else None,
+                    "currency": "USD",
+                    "sparkline": [],
+                }
+        except Exception as exc:
+            errors.append(f"CoinGecko yedek hata: {exc}")
+
+    return results, errors
+
+
+def fetch_truncgil_gold() -> dict[str, dict]:
+    """Türkiye serbest piyasa alış/satış altın ve gümüş fiyatlarını çeker (Truncgil v4)."""
+    url = "https://finans.truncgil.com/v4/today.json"
+    headers = {**DEFAULT_HEADERS, "Connection": "close"}
+    last_err = None
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers=headers)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+            if isinstance(data, dict) and data.get("Update_Date"):
+                return data
+        except Exception as exc:
+            last_err = exc
+            time.sleep(0.4 * (attempt + 1))
+    if last_err:
+        log_line(f"    Truncgil uyarısı: {last_err}", verbose=False)
+    return {}
+
+
+def log_line(msg: str, verbose: bool = True) -> None:
+    if verbose and sys.stdout is not None:
+        try:
+            print(msg)
+        except Exception:
+            pass
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        with open(os.path.join(DATA_DIR, "fetcher.log"), "a", encoding="utf-8") as lf:
+            lf.write(f"{msg}\n")
+    except Exception:
+        pass
+
+
+def export_daily_csv(run_date: str) -> str:
+    """Günlük özet CSV dosyası (Excel ile Türkçe karakter uyumlu UTF-8-BOM)."""
+    os.makedirs(DATA_DIR, exist_ok=True)
+    csv_path = os.path.join(DATA_DIR, f"gunluk_ozet_{run_date}.csv")
+    rows = query_assets(category="all", search="", sort_by="default", sort_dir="asc")
+
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.writer(f, delimiter=";")
+        writer.writerow([
+            "Sembol", "Varlık Adı", "Ana Kategori", "Kategoriler",
+            "Fiyat", "Para Birimi", "TRY Karşılığı", "Önceki Kapanış",
+            "Günlük Değişim (%)", "Gün İçi Düşük", "Gün İçi Yüksek",
+            "Hacim", "Kaynak", "Son Güncelleme"
+        ])
+        for r in rows:
+            writer.writerow([
+                r["symbol"],
+                r["name"],
+                r["primary_category"],
+                ", ".join(r["categories"]),
+                "" if r["price"] is None else f"{r['price']:.4f}",
+                r["currency"],
+                "" if r["price_try"] is None else f"{r['price_try']:.4f}",
+                "" if r["prev_close"] is None else f"{r['prev_close']:.4f}",
+                "" if r["change_pct"] is None else f"{r['change_pct']:.2f}",
+                "" if r["day_low"] is None else f"{r['day_low']:.4f}",
+                "" if r["day_high"] is None else f"{r['day_high']:.4f}",
+                "" if r["volume"] is None else f"{r['volume']:.0f}",
+                "Hesaplanan" if r["is_calculated"] else r["source"],
+                r["updated_at"] or "",
+            ])
+    return csv_path
+
+
+def run_crypto_fast(verbose: bool = False) -> dict:
+    """Yalnızca 40 kripto parayı tek Binance isteğiyle hızlı günceller (sparkline korunur)."""
+    crypto_data, errors = fetch_crypto_prices(with_klines=False)
+    usd_try = get_latest_price_value("USD/TRY")
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    updated = 0
+    if crypto_data:
+        with get_conn() as conn:
+            for sym, info in crypto_data.items():
+                price = info["price"]
+                price_try = price * usd_try if usd_try else None
+                update_live_price(
+                    conn=conn,
+                    symbol=sym,
+                    price=price,
+                    price_try=price_try,
+                    prev_close=info.get("prev_close"),
+                    day_high=info.get("day_high"),
+                    day_low=info.get("day_low"),
+                    volume=info.get("volume"),
+                    currency="USD",
+                    updated_at=now_iso,
+                )
+                updated += 1
+    if verbose:
+        print(f"[{now_iso}] Hızlı coin güncellemesi: {updated}/{len(COIN_LIST)}")
+    return {"finished_at": now_iso, "updated": updated, "total": len(COIN_LIST), "errors": errors[:5]}
+
+
+def run_fetch(verbose: bool = True) -> dict:
+    """Tüm piyasaların verilerini çeker, SQLite veritabanına ve günlük CSV'ye kaydeder."""
+    started_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    log_line(f"[{started_at}] Piyasa verileri güncelleniyor...", verbose)
+
+    init_db()
+    catalog = build_catalog()
+    sync_catalog(catalog)
+
+    yahoo_assets = [a for a in catalog if a["source"] in ("yahoo", "yahoo_cross")]
+    yahoo_cross_symbols = {a["symbol"] for a in catalog if a["source"] == "yahoo_cross"}
+    yahoo_data: dict[str, dict] = {}
+    errors: list[str] = []
+
+    # 1) Kripto verileri (Binance)
+    log_line(" -> Kripto paralar (Binance) çekiliyor...", verbose)
+    crypto_data, crypto_errors = fetch_crypto_prices()
+    errors.extend(crypto_errors)
+    log_line(f"    {len(crypto_data)}/{len(COIN_LIST)} coin alındı.", verbose)
+
+    # 2) Türkiye serbest piyasa altın/gümüş (Truncgil v4 - Harem Altın Turnstile nedeniyle alternatif)
+    truncgil_data = fetch_truncgil_gold()
+    if truncgil_data:
+        log_line(" -> Altın & gümüş (Truncgil TR serbest piyasa) alındı.", verbose)
+    else:
+        log_line(" -> Truncgil erişilemedi, altın için spot ons + USD/TRY hesabı kullanılacak.", verbose)
+
+    # 3) BIST, Döviz, Altın/Maden Ons, Endeksler, ABD hisseleri (paralel)
+    log_line(f" -> {len(yahoo_assets)} Yahoo Finance varlığı çekiliyor...", verbose)
+    with ThreadPoolExecutor(max_workers=12) as ex:
+        fut_map = {ex.submit(fetch_yahoo_asset, a): a["symbol"] for a in yahoo_assets}
+        for fut in as_completed(fut_map):
+            sym, payload, err = fut.result()
+            if payload is not None:
+                yahoo_data[sym] = payload
+            else:
+                errors.append(f"{sym}: {err}")
+    log_line(f"    {len(yahoo_data)}/{len(yahoo_assets)} varlık alındı.", verbose)
+
+    # USD/TRY, EUR/TRY, GBP/TRY, CHF/TRY kurları (yabancı hisse & coin TRY dönüşümü için)
+    usd_try_info = yahoo_data.get("USD/TRY")
+    usd_try = usd_try_info["price"] if usd_try_info else None
+    usd_try_prev = usd_try_info["prev_close"] if usd_try_info else None
+    fx_rates_try = {
+        "TRY": 1.0,
+        "USD": usd_try,
+        "EUR": yahoo_data.get("EUR/TRY", {}).get("price"),
+        "GBP": yahoo_data.get("GBP/TRY", {}).get("price"),
+        "CHF": yahoo_data.get("CHF/TRY", {}).get("price"),
+    }
+
+    usd_try_by_date: dict[str, float] = {}
+    if usd_try_info and usd_try_info.get("sparkline"):
+        for pt in usd_try_info["sparkline"]:
+            usd_try_by_date[pt["date"]] = pt["value"]
+
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    saved_count = 0
+
+    with get_conn() as conn:
+        # Yahoo verilerini kaydet (çapraz döviz kurlarını USD/TRY üzerinden hesapla)
+        for sym, info in yahoo_data.items():
+            if sym in yahoo_cross_symbols:
+                if not usd_try or not info["price"]:
+                    continue
+                cross_price = usd_try / info["price"]
+                cross_prev = (usd_try_prev / info["prev_close"]) if (usd_try_prev and info.get("prev_close")) else None
+                cross_high = (usd_try / info["day_low"]) if info.get("day_low") else None
+                cross_low = (usd_try / info["day_high"]) if info.get("day_high") else None
+                cross_spark = []
+                for pt in info.get("sparkline") or []:
+                    d = pt["date"]
+                    if pt["value"]:
+                        fx_d = usd_try_by_date.get(d, usd_try)
+                        cross_spark.append({"date": d, "value": fx_d / pt["value"]})
+                upsert_price(
+                    conn=conn,
+                    symbol=sym,
+                    price=cross_price,
+                    price_try=cross_price,
+                    prev_close=cross_prev,
+                    day_high=cross_high,
+                    day_low=cross_low,
+                    volume=None,
+                    currency="TRY",
+                    sparkline=cross_spark,
+                    is_calculated=True,
+                    updated_at=now_iso,
+                )
+                saved_count += 1
+                continue
+
+            price = info["price"]
+            curr = info["currency"]
+            price_try = None
+            rate = fx_rates_try.get(curr)
+            if rate:
+                price_try = price * rate
+
+            upsert_price(
+                conn=conn,
+                symbol=sym,
+                price=price,
+                price_try=price_try,
+                prev_close=info.get("prev_close"),
+                day_high=info.get("day_high"),
+                day_low=info.get("day_low"),
+                volume=info.get("volume"),
+                currency=curr,
+                sparkline=info.get("sparkline"),
+                is_calculated=False,
+                updated_at=now_iso,
+            )
+            saved_count += 1
+
+        # Kripto verilerini kaydet
+        for sym, info in crypto_data.items():
+            price = info["price"]
+            price_try = price * usd_try if usd_try else None
+            upsert_price(
+                conn=conn,
+                symbol=sym,
+                price=price,
+                price_try=price_try,
+                prev_close=info.get("prev_close"),
+                day_high=info.get("day_high"),
+                day_low=info.get("day_low"),
+                volume=info.get("volume"),
+                currency="USD",
+                sparkline=info.get("sparkline"),
+                is_calculated=False,
+                updated_at=now_iso,
+            )
+            saved_count += 1
+
+        # Yerel altın ve gümüş çeşitleri (öncelik Truncgil TR serbest piyasa alış/satış, yedek spot hesap)
+        for sym, _name, base_sym, factor, _aliases, truncgil_key in DERIVED_METALS:
+            base_info = yahoo_data.get(base_sym)
+            derived_spark = []
+            if base_info and usd_try:
+                for pt in base_info.get("sparkline") or []:
+                    d = pt["date"]
+                    fx_d = usd_try_by_date.get(d, usd_try)
+                    derived_spark.append({
+                        "date": d,
+                        "value": ((pt["value"] * fx_d) / TROY_OUNCE_GRAMS) * factor,
+                    })
+
+            t_entry = truncgil_data.get(truncgil_key) if (truncgil_data and truncgil_key) else None
+            if isinstance(t_entry, dict) and t_entry.get("Selling"):
+                sell_price = float(t_entry["Selling"])
+                buy_price = float(t_entry.get("Buying") or sell_price)
+                chg_pct = t_entry.get("Change")
+                prev_val = None
+                if chg_pct is not None:
+                    try:
+                        c_f = float(chg_pct)
+                        if c_f > -100:
+                            prev_val = sell_price / (1.0 + (c_f / 100.0))
+                    except (TypeError, ValueError):
+                        prev_val = None
+
+                upsert_price(
+                    conn=conn,
+                    symbol=sym,
+                    price=sell_price,
+                    price_try=sell_price,
+                    prev_close=prev_val,
+                    day_high=sell_price,
+                    day_low=buy_price,
+                    volume=None,
+                    currency="TRY",
+                    sparkline=derived_spark,
+                    is_calculated=False,
+                    updated_at=now_iso,
+                )
+                saved_count += 1
+            elif usd_try and base_info:
+                gram_try = (base_info["price"] * usd_try) / TROY_OUNCE_GRAMS
+                price_val = gram_try * factor
+
+                prev_val = None
+                if base_info.get("prev_close") and usd_try_prev:
+                    prev_gram_try = (base_info["prev_close"] * usd_try_prev) / TROY_OUNCE_GRAMS
+                    prev_val = prev_gram_try * factor
+
+                high_val = ((base_info["day_high"] * usd_try) / TROY_OUNCE_GRAMS) * factor if base_info.get("day_high") else None
+                low_val = ((base_info["day_low"] * usd_try) / TROY_OUNCE_GRAMS) * factor if base_info.get("day_low") else None
+
+                upsert_price(
+                    conn=conn,
+                    symbol=sym,
+                    price=price_val,
+                    price_try=price_val,
+                    prev_close=prev_val,
+                    day_high=high_val,
+                    day_low=low_val,
+                    volume=None,
+                    currency="TRY",
+                    sparkline=derived_spark,
+                    is_calculated=True,
+                    updated_at=now_iso,
+                )
+                saved_count += 1
+
+        total_expected = len(catalog)
+        failed_count = max(0, total_expected - saved_count)
+        finished_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+        status = "ok" if failed_count == 0 else ("partial" if saved_count > 0 else "failed")
+        notes = "; ".join(errors[:10]) if errors else "Tüm veriler başarıyla güncellendi."
+
+        conn.execute(
+            """
+            INSERT INTO fetch_runs (
+                started_at, finished_at, total_assets, succeeded, failed, status, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (started_at, finished_at, total_expected, saved_count, failed_count, status, notes),
+        )
+
+    csv_path = export_daily_csv(finished_at[:10])
+    summary = {
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "total": len(catalog),
+        "succeeded": saved_count,
+        "failed": max(0, len(catalog) - saved_count),
+        "status": "ok" if len(catalog) == saved_count else ("partial" if saved_count > 0 else "failed"),
+        "usd_try": usd_try,
+        "csv_path": csv_path,
+        "errors_sample": errors[:10],
+    }
+
+    log_line(f"[{finished_at}] Tamamlandı: {saved_count}/{len(catalog)} varlık kaydedildi.", verbose)
+    log_line(f" -> CSV özeti: {csv_path}", verbose)
+    if errors:
+        log_line(f" -> Uyarı ({len(errors)} adet). İlk birkaç tanesi: {errors[:5]}", verbose)
+
+    return summary
+
+
+if __name__ == "__main__":
+    # Windows konsollarında Türkçe karakter sorunu olmasın; pythonw ile çalışırken stdout None olur
+    if sys.stdout is not None:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+    run_fetch(verbose=(sys.stdout is not None))

@@ -1,0 +1,670 @@
+﻿<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080c12" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Piyasa Analiz Takip" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>Piyasa Analiz Takip</title>
+  <link rel="stylesheet" href="/styles.css?v=14" />
+</head>
+<body>
+  <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
+  <div class="ticker-tape" id="tickerTape" aria-label="Canlı piyasa şeridi">
+    <div class="ticker-track" id="tickerTrack"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Sade Üst Bar -->
+    <header class="topbar topbar-centered">
+      <div class="topbar-title-row">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1>Piyasa Analiz Takip</h1>
+        </div>
+        <div class="topbar-status" id="clockBadge" title="Arka planda canlı güncelleme ve çapraz doğrulama aktif">
+          <span class="status-dot" id="statusDot"></span>
+          <div class="pro-clock">
+            <span class="pro-clock-time" id="liveClockTime">--:--:--</span>
+            <span class="pro-clock-date" id="liveClockDate">—</span>
+          </div>
+          <span class="hidden" id="lastUpdateText">—</span>
+        </div>
+      </div>
+
+      <nav class="primary-nav" role="tablist" aria-label="Ana sekmeler">
+        <button type="button" class="nav-tab active" data-view="markets">Piyasalar</button>
+        <button type="button" class="nav-tab" data-view="foreign">Yabancı Borsa</button>
+        <button type="button" class="nav-tab" data-view="analysis">Analiz</button>
+        <button type="button" class="nav-tab" data-view="studio">Grafik</button>
+        <button type="button" class="nav-tab" data-view="portfolio">Portföy</button>
+        <button type="button" class="nav-tab" data-view="alarms">
+          Alarmlar <span class="nav-badge hidden" id="navAlarmBadge">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-view="news">Gündem</button>
+      </nav>
+    </header>
+
+    <!-- ============ 1) PİYASALAR ============ -->
+    <section class="view-pane" id="view-markets">
+      <div class="summary-strip" id="summaryStrip">
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+      </div>
+
+      <!-- Günün En Çok Yükselen / Düşen Şeridi -->
+      <div class="movers-bar" id="moversBar"></div>
+
+      <div class="controls-card">
+        <div class="filter-bar" id="filterBar"></div>
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon">⌕</span>
+            <span class="scope-badge" id="scopeBadge">Tümü</span>
+            <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Tüm piyasalarda ara…" />
+            <button class="clear-btn hidden" id="clearSearchBtn" type="button">✕</button>
+          </div>
+          <span class="result-meta" id="resultCountText">—</span>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="col-fav">★</th>
+                <th class="sortable" data-sort="symbol">Varlık <span class="sort-ind"></span></th>
+                <th class="sortable num" data-sort="price">Fiyat <span class="sort-ind"></span></th>
+                <th class="num hide-sm">TRY</th>
+                <th class="sortable num" data-sort="change_pct">Değişim <span class="sort-ind"></span></th>
+                <th class="num hide-md">Gün İçi</th>
+                <th class="col-spark hide-md">Trend</th>
+                <th class="col-action"></th>
+              </tr>
+            </thead>
+            <tbody id="marketTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 2) YABANCI BORSA ============ -->
+    <section class="view-pane hidden" id="view-foreign">
+      <div class="section-head">
+        <div>
+          <h2>Yabancı Borsalar</h2>
+          <p>ABD, Avrupa ve Asya endeksleri ile lider küresel hisseler</p>
+        </div>
+      </div>
+
+      <div class="summary-strip" id="foreignSummaryStrip"></div>
+
+      <div class="controls-card">
+        <div class="filter-bar" id="foreignRegionBar">
+          <button type="button" class="filter-btn active" data-fcat="yabanci">Tümü</button>
+          <button type="button" class="filter-btn" data-fcat="yb_endeks">Endeksler</button>
+          <button type="button" class="filter-btn" data-fcat="yb_abd">ABD</button>
+          <button type="button" class="filter-btn" data-fcat="yb_avrupa">Avrupa</button>
+          <button type="button" class="filter-btn" data-fcat="yb_asya">Asya</button>
+        </div>
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon">⌕</span>
+            <span class="scope-badge" id="foreignScopeBadge">Yabancı Tümü</span>
+            <input type="text" id="foreignSearchInput" autocomplete="off" spellcheck="false" placeholder="Yabancı borsalarda ara (örn: Nvidia, ASML, Toyota)…" />
+            <button class="clear-btn hidden" id="foreignClearBtn" type="button">✕</button>
+          </div>
+          <span class="result-meta" id="foreignCountText">—</span>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="col-fav">★</th>
+                <th>Varlık / Borsa</th>
+                <th class="num">Fiyat</th>
+                <th class="num hide-sm">TRY</th>
+                <th class="num">Değişim</th>
+                <th class="num hide-md">Gün İçi</th>
+                <th class="col-spark hide-md">Trend</th>
+                <th class="col-action"></th>
+              </tr>
+            </thead>
+            <tbody id="foreignTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 3) SABAH ANALİZİ & KARNE ============ -->
+    <section class="view-pane hidden" id="view-analysis">
+      <div class="section-head">
+        <div>
+          <h2>Sabah Analizi</h2>
+          <p id="analysisMetaText">Her sabah 09:00'da otomatik güncellenir · Teknik gösterge referansıdır (yatırım tavsiyesi değildir).</p>
+        </div>
+        <div class="chip-stats" id="analysisStats"></div>
+      </div>
+
+      <div class="kpi-row-4" id="backtestStrip"></div>
+
+      <!-- İki Vadeli Coin İndikatör Tarayıcısı (Kısa: Saatlik / Orta: 5-10 Gün) -->
+      <div class="panel-card coin-scan-panel">
+        <div class="coin-scan-head">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">
+              <div class="panel-title" style="margin-bottom:0">Coin İndikatör Tarayıcısı</div>
+              <span class="btc-regime neutral" id="btcRegimeBadge">BTC: —</span>
+            </div>
+            <p class="coin-scan-sub" id="coinScanMeta">Kısa Vade (Saatlik) ve Orta Vade (5–10 Gün) otomatik taranır · EMA20, Supertrend, MACD, RSI, Bollinger &amp; VWAP (YTD).</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <div class="seg-chips" id="coinTfChips">
+              <button type="button" class="sig-chip active" data-ctf="1h">Kısa Vade (Saatlik)</button>
+              <button type="button" class="sig-chip" data-ctf="1d">Orta Vade (5–10 Gün)</button>
+            </div>
+            <div class="seg-chips" id="coinActionChips">
+              <button type="button" class="sig-chip active" data-cact="all">Tümü</button>
+              <button type="button" class="sig-chip" data-cact="buy">ALINIR</button>
+              <button type="button" class="sig-chip" data-cact="sell">SATILIR</button>
+              <button type="button" class="sig-chip" data-cact="wait">BEKLE</button>
+            </div>
+          </div>
+        </div>
+        <div class="coin-signal-grid" id="coinSignalGrid"></div>
+      </div>
+
+      <div class="controls-card">
+        <div class="filter-bar" id="analysisFilterBar"></div>
+        <div class="search-row">
+          <div class="search-box">
+            <span class="search-icon">⌕</span>
+            <span class="scope-badge" id="analysisScopeBadge">Tümü</span>
+            <input type="text" id="analysisSearchInput" autocomplete="off" spellcheck="false" placeholder="Seçili kategoride ara…" />
+            <button class="clear-btn hidden" id="analysisClearBtn" type="button">✕</button>
+          </div>
+          <div class="seg-chips" id="signalChips">
+            <button type="button" class="sig-chip active" data-sig="all">Tümü</button>
+            <button type="button" class="sig-chip" data-sig="buy_watch">Alım / Güçlü</button>
+            <button type="button" class="sig-chip" data-sig="positive">Pozitif</button>
+            <button type="button" class="sig-chip" data-sig="neutral">Nötr</button>
+            <button type="button" class="sig-chip" data-sig="caution">Dikkat</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="sortable-a" data-sort="symbol">Varlık <span class="sort-ind"></span></th>
+                <th class="sortable-a num" data-sort="price">Fiyat <span class="sort-ind"></span></th>
+                <th class="sortable-a" data-sort="score">Skor <span class="sort-ind"></span></th>
+                <th>Sinyal</th>
+                <th class="sortable-a num" data-sort="rsi14">RSI <span class="sort-ind"></span></th>
+                <th class="num">Alım / Destek</th>
+                <th class="num">Satım / Direnç</th>
+                <th class="num hide-md">Stop Ref.</th>
+                <th class="sortable-a num hide-lg" data-sort="rr_ratio">R/Ö <span class="sort-ind"></span></th>
+                <th class="col-action"></th>
+              </tr>
+            </thead>
+            <tbody id="analysisTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Strateji Backtest Simülatörü -->
+      <div class="panel-card" style="margin-top:12px">
+        <div class="coin-scan-head">
+          <div>
+            <div class="panel-title" style="margin-bottom:2px">Strateji Backtest Simülatörü</div>
+            <p class="coin-scan-sub">Geçmiş mum verisi üzerinde seçili indikatör stratejisini “Al-Tut” ile kıyaslar (%0.1 işlem komisyonu dahil · bilgi amaçlıdır).</p>
+          </div>
+          <form id="backtestForm" class="bt-controls">
+            <select id="btSymbolSelect" class="tv-select" style="min-width:120px"></select>
+            <select id="btStrategySelect" class="tv-select">
+              <option value="supertrend_ema">Supertrend + EMA 20</option>
+              <option value="ema_cross">EMA 12 / 26 Kesişim</option>
+              <option value="macd_trend">MACD Kesişim</option>
+              <option value="rsi_reversion">RSI Tepki (34 / 68)</option>
+            </select>
+            <select id="btRangeSelect" class="tv-select">
+              <option value="6mo">6 Ay</option>
+              <option value="1y" selected>1 Yıl</option>
+              <option value="2y">2 Yıl</option>
+            </select>
+            <input type="number" id="btCapitalInput" class="tv-select" value="10000" min="100" step="500" style="width:96px" title="Başlangıç sermayesi" />
+            <button type="submit" class="btn-solid" style="padding:6px 13px">Simüle Et</button>
+          </form>
+        </div>
+        <div class="kpi-row-4" id="btKpis"></div>
+        <div id="btChartWrap" class="bt-chart-wrap"><span style="color:var(--text-dim);font-size:12px">Bir varlık ve strateji seçip “Simüle Et”e tıkla.</span></div>
+      </div>
+    </section>
+
+    <!-- ============ 4) GRAFİK STÜDYOSU (TradingView Tarzı) ============ -->
+    <section class="view-pane hidden" id="view-studio">
+      <div class="tv-shell" id="tvShell">
+        <!-- Üst Araç Çubuğu -->
+        <div class="tv-topbar">
+          <div class="tv-top-left">
+            <select id="studioCategorySelect" class="tv-select tv-cat-sel" aria-label="Kategori">
+              <option value="all">Tümü</option>
+              <option value="bist30">BIST 30</option>
+              <option value="bist100">BIST 100</option>
+              <option value="coin">Coin</option>
+              <option value="altin">Altın &amp; Maden</option>
+              <option value="doviz">Döviz</option>
+              <option value="yabanci">Yabancı Borsa</option>
+              <option value="endeks">Endeks</option>
+            </select>
+            <select id="studioSymbolSelect" class="tv-select tv-sym-sel" aria-label="Sembol"></select>
+            <div class="tv-sep"></div>
+            <div class="tv-live-quote">
+              <span class="tv-live-price" id="tvLivePrice">—</span>
+              <span class="tv-live-chg" id="tvLiveChg">—</span>
+            </div>
+          </div>
+
+          <div class="tv-top-right">
+            <div class="tv-seg" id="studioRangeBar" title="Zaman aralığı">
+              <button type="button" data-range="1mo">1A</button>
+              <button type="button" data-range="3mo" class="active">3A</button>
+              <button type="button" data-range="6mo">6A</button>
+              <button type="button" data-range="1y">1Y</button>
+              <button type="button" data-range="2y">2Y</button>
+            </div>
+            <div class="tv-sep"></div>
+            <div class="tv-seg" id="studioTypeBar" title="Grafik tipi">
+              <button type="button" data-ctype="candle" class="active">Mum</button>
+              <button type="button" data-ctype="line">Çizgi</button>
+              <button type="button" data-ctype="area">Alan</button>
+            </div>
+            <div class="tv-sep"></div>
+            <div class="tv-ind-wrap">
+              <button type="button" class="tv-btn" id="tvIndBtn">ƒx İndikatörler</button>
+              <div class="tv-ind-popover hidden" id="tvIndPopover">
+                <div class="tv-pop-title">Üst Katmanlar</div>
+                <label class="tv-pop-item"><input type="checkbox" id="ovEma20" checked /><span>EMA 20 <em class="tv-star">★</em></span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovSupertrend" checked /><span>Supertrend (10,3) <em class="tv-star">★</em></span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVolProf" checked /><span>Volume Profile <em class="tv-star">★</em></span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovBB" /><span>Bollinger Bantları (20,2)</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVwap" /><span>VWAP</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovIchimoku" /><span>Ichimoku Bulutu</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVol" checked /><span>Hacim Çubukları</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovLevels" checked /><span>Otomatik Destek / Direnç</span></label>
+                <div class="tv-pop-title" style="margin-top:8px">Alt Panel</div>
+                <select id="studioSubPanel" class="tv-select" style="width:100%">
+                  <option value="none">Yok</option>
+                  <option value="macd" selected>MACD (12, 26, 9)</option>
+                  <option value="rsi">RSI (14)</option>
+                  <option value="obv">OBV (Hacim Akışı)</option>
+                  <option value="atr">ATR (14) Volatilite</option>
+                </select>
+              </div>
+            </div>
+            <button type="button" class="tv-icon-btn" id="studioResetViewBtn" title="Yakınlaştırmayı Sıfırla (Çift Tık)">⟲</button>
+            <select id="studioCompareSelect" class="tv-select hide-sm" title="% Performans karşılaştırması" style="max-width:120px">
+              <option value="">Kıyasla: Yok</option>
+            </select>
+            <div class="tv-seg" id="studioSplitBar" title="Çoklu Grafik Modu">
+              <button type="button" data-split="1" class="active">1×1</button>
+              <button type="button" data-split="2">2×1</button>
+              <button type="button" data-split="4">2×2</button>
+            </div>
+            <button type="button" class="tv-icon-btn" id="studioPngBtn" title="Grafiği PNG olarak indir">⇩</button>
+            <button type="button" class="tv-icon-btn" id="studioFsBtn" title="Tam Ekran">⛶</button>
+          </div>
+        </div>
+
+        <!-- Çoklu Grafik (Split Screen) Alanı -->
+        <div class="split-grid hidden" id="studioSplitGrid"></div>
+
+        <!-- Ana Gövde: Sol Çizim Çubuğu + Grafik Tuvali + Sağ Analiz Paneli -->
+        <div class="tv-body">
+          <aside class="tv-left-rail" id="drawToolBar" aria-label="Çizim araçları">
+            <button type="button" class="tv-rail-btn active" data-tool="cursor" title="İmleç / Kaydır (Sürükle)">⌖</button>
+            <button type="button" class="tv-rail-btn" data-tool="trend" title="Trend Çizgisi">／</button>
+            <button type="button" class="tv-rail-btn" data-tool="hline" title="Yatay Destek / Direnç">―</button>
+            <button type="button" class="tv-rail-btn" data-tool="rect" title="Alım / Satım Bölgesi">▭</button>
+            <button type="button" class="tv-rail-btn" data-tool="fib" title="Fibonacci Düzeltmesi">≡</button>
+            <button type="button" class="tv-rail-btn" data-tool="measure" title="Fiyat / % Ölçüm Cetveli">⊿</button>
+            <div class="tv-rail-sep"></div>
+            <button type="button" class="tv-rail-act" id="studioUndoBtn" title="Son çizimi geri al">↶</button>
+            <button type="button" class="tv-rail-act danger" id="studioClearBtn" title="Tüm çizimleri temizle">✕</button>
+          </aside>
+
+          <div class="tv-chart-stage">
+            <div class="tv-overlay-legend">
+              <div class="tv-legend-row1">
+                <span class="tv-leg-sym" id="studioAssetTitle">—</span>
+                <span class="tv-leg-ohlc" id="studioOhlcInfo">—</span>
+              </div>
+              <div class="tv-legend-row2" id="studioIndLegend"></div>
+              <div class="tv-draw-toast hidden" id="studioDrawHint"></div>
+            </div>
+            <div class="tv-canvas-wrap" id="studioCanvasWrap">
+              <canvas id="studioCanvas"></canvas>
+            </div>
+          </div>
+
+          <aside class="tv-right-panel">
+            <div class="side-section">
+              <div class="side-label">Sabah Analizi</div>
+              <div class="side-signal-row">
+                <span class="side-score" id="sideScore">—</span>
+                <span class="signal-badge neutral" id="sideSignal">—</span>
+              </div>
+              <div class="score-track"><div id="sideScoreFill" class="score-fill"></div></div>
+            </div>
+
+            <div class="side-levels">
+              <div class="level-box buy"><span>Alım / Destek Bandı</span><strong id="sideSupport">—</strong></div>
+              <div class="level-box sell"><span>Satım / Direnç Bandı</span><strong id="sideResistance">—</strong></div>
+              <div class="level-box stop"><span>Stop Referansı</span><strong id="sideStop">—</strong></div>
+            </div>
+
+            <div class="side-metrics" id="sideMetrics"></div>
+
+            <div class="side-note-box">
+              <div class="side-label">Teknik Özet</div>
+              <p id="sideSummary">—</p>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 5) PORTFÖY ============ -->
+    <section class="view-pane hidden" id="view-portfolio">
+      <div class="section-head">
+        <div>
+          <h2>Portföy</h2>
+          <p>Anlık TRY bazlı değerleme ve kâr / zarar takibi</p>
+        </div>
+      </div>
+
+      <div class="kpi-row-4" id="portfolioKpis"></div>
+
+      <div class="two-col-grid">
+        <div class="panel-card">
+          <div class="panel-title">Varlık Ekle</div>
+          <form class="inline-form-col" id="portfolioForm">
+            <div class="form-row-2">
+              <label>Varlık<select id="pfSymbolSelect" required></select></label>
+              <label>Adet / Miktar<input type="number" step="any" min="0.00000001" id="pfQtyInput" placeholder="örn: 10" required /></label>
+            </div>
+            <div class="form-row-2">
+              <label>Alış Maliyeti<input type="number" step="any" min="0.00000001" id="pfCostInput" placeholder="örn: 310.50" required /></label>
+              <label>Not<input type="text" id="pfNoteInput" placeholder="isteğe bağlı" /></label>
+            </div>
+            <button type="submit" class="btn-solid">Portföye Ekle</button>
+          </form>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title">Dağılım</div>
+          <div class="donut-layout">
+            <canvas id="portfolioDonut" width="168" height="168"></canvas>
+            <div class="donut-legend" id="portfolioLegend"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-card" style="margin-top:12px">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Varlık</th>
+                <th class="num">Adet</th>
+                <th class="num">Maliyet</th>
+                <th class="num">Güncel</th>
+                <th class="num">Değer (₺)</th>
+                <th class="num">K / Z (₺)</th>
+                <th class="num">K / Z (%)</th>
+                <th class="num hide-md">Ağırlık</th>
+                <th class="col-action"></th>
+              </tr>
+            </thead>
+            <tbody id="portfolioTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 6) ALARMLAR ============ -->
+    <section class="view-pane hidden" id="view-alarms">
+      <div class="section-head">
+        <div>
+          <h2>Alarmlar &amp; Bildirimler</h2>
+          <p>6 sn canlı coin ve 1 dk piyasa akışında otomatik kontrol edilir</p>
+        </div>
+      </div>
+
+      <div class="two-col-grid">
+        <div class="panel-card">
+          <div class="panel-title">Yeni Alarm</div>
+          <form class="inline-form-col" id="alarmForm">
+            <div class="form-row-2">
+              <label>Varlık<select id="alSymbolSelect" required></select></label>
+              <label>Koşul
+                <select id="alCondSelect">
+                  <option value="above">Fiyat ≥ Hedef</option>
+                  <option value="below">Fiyat ≤ Hedef</option>
+                  <option value="pct_up">Günlük ≥ +%</option>
+                  <option value="pct_down">Günlük ≤ -%</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row-2">
+              <label>Hedef Değer<input type="number" step="any" id="alTargetInput" placeholder="örn: 50000" required /></label>
+              <label>Not<input type="text" id="alNoteInput" placeholder="örn: Kâr al" /></label>
+            </div>
+            <button type="submit" class="btn-solid">Alarm Oluştur</button>
+          </form>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title">Bildirim Ayarları</div>
+          <form class="inline-form-col" id="settingsForm">
+            <div class="switch-row">
+              <label class="toggle-chip"><input type="checkbox" id="setWinToast" /><span>Windows Bildirim</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="setSound" /><span>Ses</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="setTgEnabled" /><span>Telegram</span></label>
+            </div>
+            <div class="form-row-2">
+              <label>Bot Token<input type="password" id="setTgToken" placeholder="123456:ABC..." /></label>
+              <label>Chat ID<input type="text" id="setTgChatId" placeholder="987654321" /></label>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn-solid">Kaydet</button>
+              <button type="button" class="ghost-btn" id="tgTestBtn">Telegram Test</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="table-card" style="margin-top:12px">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Durum</th>
+                <th>Varlık</th>
+                <th>Koşul</th>
+                <th class="num">Hedef</th>
+                <th class="num">Güncel</th>
+                <th>Not</th>
+                <th class="col-action"></th>
+              </tr>
+            </thead>
+            <tbody id="alarmsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Güvenlik, 2FA & Giriş Günlüğü -->
+      <div class="two-col-grid" style="margin-top:12px">
+        <div class="panel-card">
+          <div class="panel-title">Güvenlik &amp; 2FA (AES-256-GCM · scrypt · TOTP)</div>
+          <form class="inline-form-col" id="securityPwForm">
+            <div class="form-row-2">
+              <label>Mevcut Şifre<input type="password" id="secCurPw" autocomplete="current-password" required /></label>
+              <label>Yeni Şifre (10+ karakter)<input type="password" id="secNewPw" autocomplete="new-password" required /></label>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="btn-solid">Şifreyi Güncelle</button>
+              <button type="button" class="ghost-btn" id="logoutBtn">Çıkış Yap</button>
+              <button type="button" class="ghost-btn danger" id="revokeAllBtn">Tüm Cihazlardan Çıkış</button>
+            </div>
+          </form>
+
+          <div class="totp-box">
+            <div class="totp-row">
+              <span>İki Faktörlü Doğrulama (Google Authenticator / Authy)</span>
+              <span class="signal-badge neutral" id="totpStatusBadge">Kapalı</span>
+            </div>
+            <div class="btn-row" id="totpActionRow">
+              <button type="button" class="ghost-btn" id="totpPrepareBtn">2FA Kurulumunu Başlat</button>
+              <button type="button" class="ghost-btn danger hidden" id="totpDisableBtn">2FA Kapat</button>
+            </div>
+            <div class="hidden" id="totpSetupBox">
+              <p class="totp-hint">Authenticator uygulamana aşağıdaki anahtarı elle ekle, ardından ürettiği 6 haneli kodu gir:</p>
+              <div class="url-copy-row" style="margin:6px 0"><code id="totpSecretText">—</code><button type="button" class="ghost-btn" id="totpCopyBtn">Kopyala</button></div>
+              <div class="btn-row">
+                <input type="text" id="totpVerifyInput" maxlength="6" placeholder="6 haneli kod" style="width:140px;background:#0c0f16;border:1px solid var(--line-strong);color:#fff;border-radius:6px;padding:6px 10px;font-family:var(--font-mono)" />
+                <button type="button" class="btn-solid" id="totpEnableBtn" style="padding:6px 12px">Doğrula ve Aç</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-title">Son Giriş &amp; Güvenlik Günlüğü</div>
+          <div class="table-wrap" style="max-height:260px;overflow-y:auto">
+            <table class="data-table">
+              <thead><tr><th>Zaman</th><th>Olay</th><th>IP</th><th>Durum</th></tr></thead>
+              <tbody id="auditTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 7) GÜNDEM ============ -->
+    <section class="view-pane hidden" id="view-news">
+      <div class="section-head">
+        <div>
+          <h2>Gündem &amp; Takvim</h2>
+          <p>Bloomberg HT · Dünya · Ekonomim · CoinTelegraph</p>
+        </div>
+        <div class="seg-chips" id="newsCatChips">
+          <button type="button" class="sig-chip active" data-ncat="all">Tümü</button>
+          <button type="button" class="sig-chip" data-ncat="piyasa">Piyasa / TR</button>
+          <button type="button" class="sig-chip" data-ncat="coin">Kripto</button>
+        </div>
+      </div>
+
+      <div class="news-layout">
+        <div class="panel-card">
+          <div class="panel-title">Son Başlıklar</div>
+          <div class="news-list" id="newsList"></div>
+        </div>
+        <aside class="panel-card">
+          <div class="panel-title">Makro Kontrol Noktaları</div>
+          <div class="calendar-list" id="calendarList"></div>
+        </aside>
+      </div>
+    </section>
+
+    <footer class="footer-note">
+      <p>Binance (Coin) · Truncgil TR (Altın) · Yahoo Finance (BIST, Yabancı, Döviz) · Çapraz doğrulama aktif.</p>
+      <p class="hide-sm"><kbd>/</kbd> ara · <kbd>Esc</kbd> temizle</p>
+    </footer>
+  </div>
+
+  <!-- Mobil Alt Gezinme Çubuğu -->
+  <nav class="mobile-bottom-nav" aria-label="Mobil menü">
+    <button type="button" class="mnav-btn active" data-view="markets">Piyasa</button>
+    <button type="button" class="mnav-btn" data-view="foreign">Yabancı</button>
+    <button type="button" class="mnav-btn" data-view="analysis">Analiz</button>
+    <button type="button" class="mnav-btn" data-view="studio">Grafik</button>
+    <button type="button" class="mnav-btn" data-view="portfolio">Portföy</button>
+    <button type="button" class="mnav-btn" data-view="alarms">Alarm</button>
+    <button type="button" class="mnav-btn" data-view="news">Gündem</button>
+  </nav>
+
+  <!-- Çapraz Doğrulama Modal -->
+  <div class="modal-backdrop hidden" id="verifyModal" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <h3>Çapraz Kaynak Doğrulama</h3>
+          <p id="verifyMetaText">Binance ↔ CoinGecko · Yahoo Finance ↔ Truncgil TR · TR Altın ↔ Ons×USD/TRY</p>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="ghost-btn" id="runVerifyNowBtn">Şimdi Kontrol</button>
+          <button type="button" class="modal-close" data-close="verifyModal">✕</button>
+        </div>
+      </div>
+      <div class="kpi-row-4" id="verifyKpis" style="margin:12px 0"></div>
+      <div class="table-wrap" style="max-height:55vh;overflow-y:auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Varlık</th>
+              <th>Ana Kaynak</th>
+              <th class="num">Fiyat A</th>
+              <th>2. Kaynak</th>
+              <th class="num">Fiyat B</th>
+              <th class="num">Sapma</th>
+              <th>Durum</th>
+            </tr>
+          </thead>
+          <tbody id="verifyTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobil Kurulum Modal -->
+  <div class="modal-backdrop hidden" id="mobileModal" role="dialog" aria-modal="true">
+    <div class="modal-panel" style="max-width:520px">
+      <div class="modal-head">
+        <div>
+          <h3>Telefonda Uygulama Gibi Kullan</h3>
+          <p>Bilgisayar ve telefon aynı Wi-Fi ağında olmalıdır.</p>
+        </div>
+        <button type="button" class="modal-close" data-close="mobileModal">✕</button>
+      </div>
+      <div id="mobileUrlsBox" class="mobile-urls-box">Yükleniyor…</div>
+      <div class="mobile-steps">
+        <p><strong>Android (Chrome):</strong> Adresi aç → sağ üst <code>⋮</code> menü → <strong>Ana ekrana ekle / Uygulamayı yükle</strong>.</p>
+        <p><strong>iPhone (Safari):</strong> Adresi aç → <strong>Paylaş</strong> simgesi → <strong>Ana Ekrana Ekle</strong>.</p>
+        <p class="muted">İstersen bilgisayar dışında da erişmek için Tailscale veya Cloudflare Tunnel ile özel HTTPS adresine bağlayabiliriz.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="/chart_studio.js?v=14"></script>
+  <script src="/app.js?v=14"></script>
+</body>
+</html>

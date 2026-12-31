@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090c12" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <title>Piyasa Analiz Takip — Güvenli Giriş</title>
+  <style>
+    :root {
+      --bg: #080b11;
+      --surface: #111520;
+      --surface-2: #161b29;
+      --line: rgba(255, 255, 255, 0.075);
+      --line-strong: rgba(255, 255, 255, 0.14);
+      --text: #eef1f7;
+      --muted: #939db2;
+      --dim: #616b82;
+      --accent: #2962ff;
+      --accent-2: #3b82f6;
+      --green: #26a69a;
+      --red: #ef5350;
+      --amber: #f59e0b;
+      --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .auth-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(380px, 0.92fr);
+    }
+
+    /* ============ Sol Vitrin Paneli (Fintech Terminal) ============ */
+    .showcase {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 44px 52px;
+      background:
+        radial-gradient(circle at 22% 18%, rgba(41, 98, 255, 0.22), transparent 44%),
+        radial-gradient(circle at 78% 82%, rgba(38, 166, 154, 0.16), transparent 42%),
+        linear-gradient(155deg, #0d121f 0%, #090c13 100%);
+      border-right: 1px solid var(--line);
+    }
+    .grid-bg {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(circle at 45% 48%, #000 30%, transparent 82%);
+      pointer-events: none;
+    }
+    .chart-art {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 8%;
+      width: 100%;
+      height: 52%;
+      opacity: 0.55;
+      pointer-events: none;
+    }
+
+    .show-top {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .brand-mark {
+      width: 13px;
+      height: 13px;
+      border-radius: 3.5px;
+      background: linear-gradient(135deg, #2962ff, #26a69a);
+      box-shadow: 0 0 18px rgba(41, 98, 255, 0.72);
+    }
+    .brand-name {
+      font-size: 16.5px;
+      font-weight: 800;
+      letter-spacing: -0.25px;
+      color: #fff;
+    }
+    .clock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 99px;
+      background: rgba(17, 21, 32, 0.72);
+      border: 1px solid var(--line-strong);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      font-variant-numeric: tabular-nums;
+      backdrop-filter: blur(8px);
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 9px rgba(38, 166, 154, 0.9);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    .show-center {
+      position: relative;
+      z-index: 2;
+      max-width: 500px;
+      margin: auto 0;
+      padding: 32px 0;
+    }
+    .show-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #7aa2ff;
+      margin-bottom: 14px;
+    }
+    .show-center h2 {
+      margin: 0 0 14px;
+      font-size: clamp(28px, 3.2vw, 40px);
+      line-height: 1.12;
+      letter-spacing: -0.9px;
+      font-weight: 800;
+      background: linear-gradient(110deg, #ffffff 0%, #cbd5e1 62%, #7aa2ff 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .show-center p {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: var(--muted);
+    }
+
+    .feature-row {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .feat-card {
+      background: rgba(17, 21, 32, 0.68);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 13px;
+      backdrop-filter: blur(8px);
+    }
+    .feat-card strong {
+      display: block;
+      font-size: 12.2px;
+      color: #f8fafc;
+      margin-bottom: 2px;
+    }
+    .feat-card span {
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    /* ============ Sağ Giriş Paneli ============ */
+    .form-side {
+      display: grid;
+      place-items: center;
+      padding: 28px 24px;
+      background: radial-gradient(circle at 50% 0%, rgba(41, 98, 255, 0.08), transparent 46%), var(--bg);
+    }
+    .auth-card {
+      width: min(410px, 100%);
+      background: linear-gradient(180deg, rgba(22, 27, 41, 0.96) 0%, rgba(15, 19, 29, 0.98) 100%);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      padding: 30px 28px 24px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      transition: transform 0.18s;
+    }
+    .auth-card.shake {
+      animation: shake 0.38s cubic-bezier(.36,.07,.19,.97) both;
+    }
+    @keyframes shake {
+      10%, 90% { transform: translateX(-2px); }
+      20%, 80% { transform: translateX(4px); }
+      30%, 50%, 70% { transform: translateX(-6px); }
+      40%, 60% { transform: translateX(6px); }
+    }
+
+    .lock-icon-wrap {
+      width: 46px;
+      height: 46px;
+      border-radius: 12px;
+      margin: 0 auto 14px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(41, 98, 255, 0.2), rgba(38, 166, 154, 0.16));
+      border: 1px solid rgba(41, 98, 255, 0.38);
+      box-shadow: 0 0 24px rgba(41, 98, 255, 0.2);
+    }
+    .lock-icon-wrap svg { width: 22px; height: 22px; stroke: #93c5fd; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+    .card-title {
+      margin: 0;
+      text-align: center;
+      font-size: 21px;
+      font-weight: 800;
+      letter-spacing: -0.35px;
+      color: #fff;
+    }
+    .card-sub {
+      margin: 5px 0 22px;
+      text-align: center;
+      font-size: 12.6px;
+      color: var(--muted);
+    }
+
+    .err-box {
+      display: none;
+      margin-bottom: 14px;
+      background: rgba(239, 83, 80, 0.12);
+      border: 1px solid rgba(239, 83, 80, 0.38);
+      color: #ff9c98;
+      border-radius: 9px;
+      padding: 10px 12px;
+      font-size: 12.2px;
+      line-height: 1.4;
+    }
+    .err-box.show { display: block; }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .field label {
+      font-size: 11.4px;
+      font-weight: 700;
+      letter-spacing: 0.25px;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .input-wrap input {
+      width: 100%;
+      background: #090c13;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+      padding: 11px 42px 11px 13px;
+      color: #f8fafc;
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .input-wrap input.no-icon { padding-right: 13px; }
+    .input-wrap input:focus {
+      border-color: var(--accent);
+      background: #0b0f18;
+      box-shadow: 0 0 0 3px rgba(41, 98, 255, 0.2);
+    }
+    .eye-btn {
+      position: absolute;
+      right: 8px;
+      background: transparent;
+      border: none;
+      color: var(--dim);
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: color 0.12s, background 0.12s;
+    }
+    .eye-btn:hover { color: #e2e8f0; background: rgba(255, 255, 255, 0.06); }
+    .eye-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    .caps-warn {
+      display: none;
+      font-size: 11px;
+      color: var(--amber);
+      font-weight: 600;
+      margin-top: 2px;
+    }
+    .caps-warn.show { display: block; }
+
+    /* Şifre Gücü & Kurallar */
+    .strength-box {
+      margin-top: 2px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .strength-top { display: flex; align-items: center; gap: 8px; }
+    .strength-bar { flex: 1; height: 4px; background: #232836; border-radius: 99px; overflow: hidden; }
+    .strength-bar > div { height: 100%; width: 0%; border-radius: 99px; transition: width 0.22s, background 0.22s; }
+    .strength-lbl { font-size: 10.6px; font-weight: 700; color: var(--dim); min-width: 62px; text-align: right; }
+    .req-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px 10px;
+      font-size: 10.8px;
+      color: var(--dim);
+    }
+    .req-item { display: flex; align-items: center; gap: 5px; }
+    .req-item.ok { color: var(--green); font-weight: 600; }
+
+    .submit-btn {
+      margin-top: 4px;
+      height: 44px;
+      background: linear-gradient(90deg, #2962ff 0%, #3b82f6 100%);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 13.8px;
+      font-weight: 700;
+      letter-spacing: 0.15px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 10px 26px rgba(41, 98, 255, 0.34);
+      transition: transform 0.12s, box-shadow 0.14s, opacity 0.14s;
+    }
+    .submit-btn:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 14px 30px rgba(41, 98, 255, 0.44);
+    }
+    .submit-btn:disabled { opacity: 0.65; cursor: wait; }
+
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .sec-footer {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .sec-pill {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 2px 7px;
+    }
+    .mobile-brand { display: none; justify-content: center; margin-bottom: 14px; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 920px) {
+      .auth-shell { grid-template-columns: 1fr; }
+      .showcase { display: none; }
+      .mobile-brand { display: flex; }
+      .form-side { min-height: 100vh; padding: 20px 16px; }
+      .auth-card { padding: 26px 22px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-shell">
+    <!-- Sol Terminal Vitrin -->
+    <section class="showcase" aria-hidden="true">
+      <div class="grid-bg"></div>
+
+      <!-- Dekoratif SVG yükselen piyasa eğrisi -->
+      <svg class="chart-art" viewBox="0 0 800 320" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#26a69a" stop-opacity="0.34"/>
+            <stop offset="100%" stop-color="#26a69a" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="M0,265 L65,245 L120,258 L185,212 L250,224 L315,172 L385,188 L455,134 L525,148 L600,92 L670,112 L740,56 L800,72 L800,320 L0,320 Z" fill="url(#areaGrad)"/>
+        <path d="M0,265 L65,245 L120,258 L185,212 L250,224 L315,172 L385,188 L455,134 L525,148 L600,92 L670,112 L740,56 L800,72" fill="none" stroke="#26a69a" stroke-width="2.5"/>
+        <path d="M0,285 L90,272 L180,248 L270,235 L360,210 L450,180 L540,162 L630,136 L720,112 L800,96" fill="none" stroke="#2962ff" stroke-width="1.6" stroke-dasharray="6 5" opacity="0.75"/>
+      </svg>
+
+      <div class="show-top">
+        <div class="brand">
+          <span class="brand-mark"></span>
+          <span class="brand-name">Piyasa Analiz Takip</span>
+        </div>
+        <div class="clock-pill">
+          <span class="live-dot"></span>
+          <span id="showcaseClock">--:--:--</span>
+        </div>
+      </div>
+
+      <div class="show-center">
+        <span class="show-eyebrow">Özel Finans Terminali</span>
+        <h2>Tüm Piyasalar.<br/>Tek Güvenli Ekran.</h2>
+        <p>BIST 30/100, küresel borsalar, canlı kripto, Türkiye serbest piyasa altın ve çoklu indikatör taramaları — uçtan uca şifreli erişimle.</p>
+      </div>
+
+      <div class="feature-row">
+        <div class="feat-card">
+          <strong>203+ Canlı Varlık</strong>
+          <span>6 sn Coin · Çapraz Doğrulama</span>
+        </div>
+        <div class="feat-card">
+          <strong>TradingView Grafik</strong>
+          <span>9 İndikatör · Çizim &amp; Cetvel</span>
+        </div>
+        <div class="feat-card">
+          <strong>İki Vadeli Tarama</strong>
+          <span>Saatlik &amp; 5–10 Gün Sinyal</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sağ Giriş Kartı -->
+    <main class="form-side">
+      <div class="auth-card" id="authCard">
+        <div class="mobile-brand">
+          <div class="brand">
+            <span class="brand-mark"></span>
+            <span class="brand-name">Piyasa Analiz Takip</span>
+          </div>
+        </div>
+
+        <div class="lock-icon-wrap" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+            <circle cx="12" cy="16" r="1.2" fill="#93c5fd" stroke="none"></circle>
+          </svg>
+        </div>
+
+        <h1 class="card-title" id="cardTitle">Yükleniyor…</h1>
+        <p class="card-sub" id="cardSub">Güvenlik durumu kontrol ediliyor</p>
+
+        <div class="err-box" id="errBox" role="alert"></div>
+
+        <form id="authForm" class="hidden" autocomplete="on">
+          <div class="field">
+            <label for="usernameInput">Kullanıcı Adı</label>
+            <div class="input-wrap">
+              <input type="text" id="usernameInput" class="no-icon" value="admin" autocomplete="username" required />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="passwordInput">Şifre</label>
+            <div class="input-wrap">
+              <input type="password" id="passwordInput" placeholder="••••••••••" autocomplete="current-password" required />
+              <button type="button" class="eye-btn" data-toggle="passwordInput" aria-label="Şifreyi göster/gizle">
+                <svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+            <span class="caps-warn" id="capsWarn">Caps Lock açık!</span>
+
+            <div class="strength-box hidden" id="strengthBox">
+              <div class="strength-top">
+                <div class="strength-bar"><div id="strengthFill"></div></div>
+                <span class="strength-lbl" id="strengthText">—</span>
+              </div>
+              <div class="req-grid">
+                <span class="req-item" id="reqLen">○ 10+ karakter</span>
+                <span class="req-item" id="reqCase">○ Büyük &amp; küçük harf</span>
+                <span class="req-item" id="reqNumSym">○ Rakam veya sembol</span>
+                <span class="req-item" id="reqMatch">○ Şifre eşleşmesi</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field hidden" id="confirmWrap">
+            <label for="confirmInput">Şifre (Tekrar)</label>
+            <div class="input-wrap">
+              <input type="password" id="confirmInput" placeholder="Şifreyi tekrar yaz" autocomplete="new-password" />
+              <button type="button" class="eye-btn" data-toggle="confirmInput" aria-label="Şifreyi göster/gizle">
+                <svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field hidden" id="totpWrap">
+            <label for="totpInput">2FA Doğrulama Kodu (Authenticator)</label>
+            <div class="input-wrap">
+              <input type="text" id="totpInput" class="no-icon" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="letter-spacing:6px;text-align:center;font-family:var(--font-mono);font-size:18px;font-weight:700" />
+            </div>
+          </div>
+
+          <button type="submit" class="submit-btn" id="submitBtn">
+            <span id="submitLabel">Giriş Yap</span>
+          </button>
+        </form>
+
+        <div class="sec-footer">
+          <span class="sec-pill">AES-256-GCM</span>
+          <span class="sec-pill">scrypt</span>
+          <span class="sec-pill">HttpOnly</span>
+          <span class="sec-pill">IP Kilitli</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const authCard = document.getElementById("authCard");
+      const cardTitle = document.getElementById("cardTitle");
+      const cardSub = document.getElementById("cardSub");
+      const authForm = document.getElementById("authForm");
+      const usernameInput = document.getElementById("usernameInput");
+      const passwordInput = document.getElementById("passwordInput");
+      const confirmWrap = document.getElementById("confirmWrap");
+      const confirmInput = document.getElementById("confirmInput");
+      const totpWrap = document.getElementById("totpWrap");
+      const totpInput = document.getElementById("totpInput");
+      const strengthBox = document.getElementById("strengthBox");
+      const strengthFill = document.getElementById("strengthFill");
+      const strengthText = document.getElementById("strengthText");
+      const reqLen = document.getElementById("reqLen");
+      const reqCase = document.getElementById("reqCase");
+      const reqNumSym = document.getElementById("reqNumSym");
+      const reqMatch = document.getElementById("reqMatch");
+      const capsWarn = document.getElementById("capsWarn");
+      const submitBtn = document.getElementById("submitBtn");
+      const submitLabel = document.getElementById("submitLabel");
+      const errBox = document.getElementById("errBox");
+      const showcaseClock = document.getElementById("showcaseClock");
+
+      let mode = "login";
+
+      // Canlı vitrin saati
+      function tickClock() {
+        if (!showcaseClock) return;
+        showcaseClock.textContent = new Date().toLocaleTimeString("tr-TR", {
+          hour: "2-digit", minute: "2-digit", second: "2-digit"
+        }) + " TSİ";
+      }
+      tickClock();
+      setInterval(tickClock, 1000);
+
+      // Şifre göster / gizle
+      document.querySelectorAll(".eye-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = document.getElementById(btn.dataset.toggle);
+          if (!target) return;
+          const isPw = target.type === "password";
+          target.type = isPw ? "text" : "password";
+          btn.style.color = isPw ? "#7aa2ff" : "";
+        });
+      });
+
+      // Caps Lock algılama
+      [passwordInput, confirmInput].forEach((inp) => {
+        ["keydown", "keyup"].forEach((ev) => {
+          inp.addEventListener(ev, (e) => {
+            if (e.getModifierState) capsWarn.classList.toggle("show", e.getModifierState("CapsLock"));
+          });
+        });
+      });
+
+      function showErr(msg) {
+        errBox.textContent = msg;
+        errBox.classList.add("show");
+        authCard.classList.remove("shake");
+        void authCard.offsetWidth;
+        authCard.classList.add("shake");
+      }
+      function clearErr() {
+        errBox.textContent = "";
+        errBox.classList.remove("show");
+      }
+
+      function setReq(node, ok, text) {
+        node.classList.toggle("ok", ok);
+        node.textContent = `${ok ? "●" : "○"} ${text}`;
+      }
+
+      function updateStrength() {
+        if (mode !== "setup") return;
+        const p = passwordInput.value;
+        const hasLen = p.length >= 10;
+        const hasCase = /[a-z]/.test(p) && /[A-Z]/.test(p);
+        const hasNum = /[0-9]/.test(p);
+        const hasSym = /[^A-Za-z0-9]/.test(p);
+        const matched = Boolean(p && p === confirmInput.value);
+
+        setReq(reqLen, hasLen, "10+ karakter");
+        setReq(reqCase, hasCase, "Büyük & küçük harf");
+        setReq(reqNumSym, hasNum || hasSym, "Rakam veya sembol");
+        setReq(reqMatch, matched, "Şifre eşleşmesi");
+
+        let sc = 0;
+        if (hasLen) sc++;
+        if (p.length >= 14) sc++;
+        if (/[a-z]/.test(p)) sc++;
+        if (/[A-Z]/.test(p)) sc++;
+        if (hasNum) sc++;
+        if (hasSym) sc++;
+        const pct = Math.min(100, Math.round((sc / 6) * 100));
+        strengthFill.style.width = `${pct}%`;
+        if (sc >= 5) { strengthFill.style.background = "#26a69a"; strengthText.textContent = "Çok Güçlü"; strengthText.style.color = "#26a69a"; }
+        else if (sc >= 4) { strengthFill.style.background = "#2962ff"; strengthText.textContent = "Güçlü"; strengthText.style.color = "#7aa2ff"; }
+        else if (sc >= 3) { strengthFill.style.background = "#f59e0b"; strengthText.textContent = "Orta"; strengthText.style.color = "#f59e0b"; }
+        else { strengthFill.style.background = "#ef5350"; strengthText.textContent = "Zayıf"; strengthText.style.color = "#ef5350"; }
+      }
+
+      passwordInput.addEventListener("input", updateStrength);
+      confirmInput.addEventListener("input", updateStrength);
+
+      function setLoading(busy, text) {
+        submitBtn.disabled = busy;
+        submitLabel.innerHTML = busy ? `<span class="spinner"></span> ${text}` : text;
+      }
+
+      async function init() {
+        try {
+          const res = await fetch("/api/auth/status", { cache: "no-store" });
+          const d = await res.json();
+          if (d.authenticated) {
+            window.location.replace("/");
+            return;
+          }
+          if (!d.configured) {
+            mode = "setup";
+            cardTitle.textContent = "Terminal Kurulumu";
+            cardSub.textContent = "Kişisel güçlü şifreni belirleyip sistemi kilitle";
+            submitLabel.textContent = "Şifrele ve Başlat";
+            confirmWrap.classList.remove("hidden");
+            strengthBox.classList.remove("hidden");
+            passwordInput.autocomplete = "new-password";
+            passwordInput.placeholder = "Örn: Piyasa!2026Guclu";
+            updateStrength();
+          } else {
+            mode = "login";
+            cardTitle.textContent = "Tekrar Hoş Geldin";
+            cardSub.textContent = "Devam etmek için şifreni gir";
+            submitLabel.textContent = "Giriş Yap";
+          }
+          authForm.classList.remove("hidden");
+          passwordInput.focus();
+        } catch {
+          showErr("Sunucuya bağlanılamadı.");
+        }
+      }
+
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        clearErr();
+        const username = usernameInput.value.trim();
+        const password = passwordInput.value;
+        if (mode === "setup" && password !== confirmInput.value) {
+          showErr("Şifreler birbiriyle eşleşmiyor.");
+          return;
+        }
+        const idleText = mode === "setup" ? "Şifrele ve Başlat" : "Giriş Yap";
+        setLoading(true, mode === "setup" ? "Şifreleniyor…" : "Doğrulanıyor…");
+        try {
+          const endpoint = mode === "setup" ? "/api/auth/setup" : "/api/auth/login";
+          const payload = mode === "setup"
+            ? { username, password }
+            : { username, password, totp_code: totpInput ? totpInput.value.trim() : "" };
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "PiyasaAnaliz" },
+            body: JSON.stringify(payload),
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            if (d.totp_required && totpWrap) {
+              totpWrap.classList.remove("hidden");
+              totpInput.focus();
+            }
+            showErr(d.error || "İşlem başarısız.");
+            setLoading(false, idleText);
+            return;
+          }
+          window.location.replace("/");
+        } catch {
+          showErr("Bağlantı hatası.");
+          setLoading(false, idleText);
+        }
+      });
+
+      init();
+    })();
+  </script>
+</body>
+</html>
