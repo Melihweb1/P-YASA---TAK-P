@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=28" />
+  <link rel="stylesheet" href="/styles.css?v=29" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -524,21 +524,43 @@
           <button type="submit" class="ghost-btn">Sanal Al (₺)</button>
         </form>
 
-        <div class="two-col-grid" style="margin-top:10px">
+        <div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
           <div>
-            <div class="side-label" style="margin-bottom:6px">Açık Sanal Pozisyonlar</div>
-            <div class="table-wrap" style="max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
+            <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
+            <div class="table-wrap" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
               <table class="data-table">
-                <thead><tr><th>Coin</th><th class="num">Giriş / Canlı</th><th class="num">Stop / Hedef</th><th class="num">K / Z</th><th class="col-action"></th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Coin / Tarih</th>
+                    <th class="num">Adet</th>
+                    <th class="num">Alış Fiyatı</th>
+                    <th class="num">Canlı Fiyat</th>
+                    <th class="num">Maliyet / Değer (₺)</th>
+                    <th class="num">Stop / Hedef</th>
+                    <th class="num">K / Z (₺ · %)</th>
+                    <th class="col-action"></th>
+                  </tr>
+                </thead>
                 <tbody id="paperPositionsTbody"></tbody>
               </table>
             </div>
           </div>
           <div>
-            <div class="side-label" style="margin-bottom:6px">Son İşlem Geçmişi</div>
-            <div class="table-wrap" style="max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
+            <div class="side-label" style="margin-bottom:8px">İşlem Geçmişi (Emir Kayıtları)</div>
+            <div class="table-wrap" style="max-height:280px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
               <table class="data-table">
-                <thead><tr><th>Yön</th><th>Coin</th><th class="num">Fiyat</th><th class="num">K / Z</th><th>Sebep</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th>Tarih / Saat</th>
+                    <th>Yön</th>
+                    <th>Coin</th>
+                    <th class="num">Adet</th>
+                    <th class="num">Fiyat</th>
+                    <th class="num">Tutar / Kom. (₺)</th>
+                    <th class="num">K / Z (₺)</th>
+                    <th>Sebep</th>
+                  </tr>
+                </thead>
                 <tbody id="paperTradesTbody"></tbody>
               </table>
             </div>
@@ -922,7 +944,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=28"></script>
-  <script src="/app.js?v=28"></script>
+  <script src="/chart_studio.js?v=29"></script>
+  <script src="/app.js?v=29"></script>
 </body>
 </html>

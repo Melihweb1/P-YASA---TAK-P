@@ -1429,19 +1429,39 @@
       ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
     }
 
-    const posEl = document.getElementById("paperPositionsTbody");
+  function fmtQty(val) {
+    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+    const n = Number(val);
+    const maxF = n < 1 ? 6 : n < 100 ? 4 : 2;
+    return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: maxF });
+  }
+
+  function fmtDateTimeTr(iso) {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+    return d.toLocaleString("tr-TR", {
+      day: "2-digit", month: "2-digit", year: "numeric",
+      hour: "2-digit", minute: "2-digit", second: "2-digit",
+    });
+  }
+
+  const posEl = document.getElementById("paperPositionsTbody");
     const positions = d.positions || [];
     if (!positions.length) {
-      posEl.innerHTML = `<tr><td colspan="5" class="table-message" style="padding:18px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
+      posEl.innerHTML = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
     } else {
       posEl.innerHTML = positions.map((p) => `<tr>
-        <td><strong>${esc(p.symbol)}</strong><div style="font-size:10px;color:var(--text-dim)">${fmtTry(p.cost_try ?? p.cost_usd)}</div></td>
-        <td class="num mono">${fmtPrice(p.entry_price, "USD")}<div style="font-size:10.5px;color:#cbd5e1">${fmtPrice(p.live_price, "USD")}</div></td>
-        <td class="num mono" style="font-size:10.8px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span> / <span style="color:var(--green-bright)">${fmtPrice(p.target_price, "USD")}</span></td>
-        <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10px">${fmtPct(p.unrealized_pct)}</div></td>
+        <td><strong>${esc(p.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(p.opened_at)}</div></td>
+        <td class="num mono">${fmtQty(p.quantity)} <span style="font-size:10px;color:var(--text-dim)">${esc(p.symbol)}</span></td>
+        <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
+        <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
+        <td class="num mono">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
+        <td class="num mono" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span><div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
+        <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
-          <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:3px 7px;font-size:11px;margin-right:3px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
-          <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:3px 8px;font-size:11px">Kapat</button>
+          <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
+          <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Sat</button>
         </td>
       </tr>`).join("");
       posEl.querySelectorAll(".btn-paper-chart").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.pcsym)));
@@ -1456,7 +1476,7 @@
     const trdEl = document.getElementById("paperTradesTbody");
     const trades = d.trades || [];
     if (!trades.length) {
-      trdEl.innerHTML = `<tr><td colspan="5" class="table-message" style="padding:18px;font-size:12px">Henüz sanal işlem yapılmadı.</td></tr>`;
+      trdEl.innerHTML = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Henüz sanal işlem yapılmadı.</td></tr>`;
     } else {
       trdEl.innerHTML = trades.map((t) => {
         const isBuy = t.side === "BUY";
@@ -1464,11 +1484,14 @@
           ? `<span class="${chgCls(t.realized_pnl)}">${t.realized_pnl >= 0 ? "+" : ""}${fmtTry(t.realized_pnl)}</span>`
           : `<span style="color:var(--text-dim)">—</span>`;
         return `<tr class="fund-row" data-tcsym="${esc(t.symbol)}" title="Grafikte AL/SAT işaretini gör">
-          <td><span class="signal-badge ${isBuy ? "buy" : "sell"}">${isBuy ? "AL" : "SAT"}</span></td>
+          <td class="mono" style="font-size:11px;color:var(--text-dim);white-space:nowrap">${fmtDateTimeTr(t.created_at)}</td>
+          <td><span class="signal-badge ${isBuy ? "buy_watch" : "caution"}">${isBuy ? "AL" : "SAT"}</span></td>
           <td><strong>${esc(t.symbol)}</strong></td>
+          <td class="num mono">${fmtQty(t.quantity)}</td>
           <td class="num mono">${fmtPrice(t.price, "USD")}</td>
+          <td class="num mono">${fmtTry(t.gross_usd)}<div style="font-size:10px;color:var(--text-dim);margin-top:2px">Kom: ${fmtTry(t.fee_usd)}</div></td>
           <td class="num mono">${pnlTxt}</td>
-          <td style="font-size:10.8px;color:var(--text-muted)">${esc(t.reason || "—")}</td>
+          <td style="font-size:11px;color:var(--text-muted)">${esc(t.reason || "—")}</td>
         </tr>`;
       }).join("");
       trdEl.querySelectorAll("tr[data-tcsym]").forEach((tr) => tr.addEventListener("click", () => switchView("studio", tr.dataset.tcsym)));
@@ -1526,7 +1549,7 @@
           await Promise.all([fetchMeta(), fetchSummaryStrip()]);
           if (state.view === "markets" && state.category !== "funds") await fetchAssets();
           else if (state.view === "foreign") await fetchForeign();
-          else if (state.view === "portfolio") await fetchPortfolio();
+          else if (state.view === "portfolio") await Promise.all([fetchPaperTrading(), fetchPortfolio()]);
         }
         if (st.analysis_version && st.analysis_version !== state.analysisVersion) {
           state.analysisVersion = st.analysis_version;
