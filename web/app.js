@@ -1383,7 +1383,7 @@
     return `${Number(val).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₺`;
   }
 
-  async function fetchPaperTrading() {
+  async function fetchPaperTrading(syncForm = true) {
     const kpiEl = document.getElementById("paperKpis");
     const posEl = document.getElementById("paperPositionsTbody");
     const trdEl = document.getElementById("paperTradesTbody");
@@ -1391,11 +1391,11 @@
     try {
       const res = await fetch("/api/paper");
       if (!res.ok) return;
-      renderPaperTrading(await res.json());
+      renderPaperTrading(await res.json(), syncForm);
     } catch {}
   }
 
-  function renderPaperTrading(d) {
+  function renderPaperTrading(d, syncForm = true) {
     if (!d || !d.config || !d.kpis) return;
     const cfg = d.config;
     const k = d.kpis;
@@ -1409,15 +1409,18 @@
       const t = cfg.last_run_at ? `Son kontrol: ${fmtTime(cfg.last_run_at)} · ` : "";
       meta.textContent = `${t}${cfg.last_note || "Gerçek para kullanmaz."} · Komisyon: %${cfg.commission_pct}`;
     }
-    const setVal = (id, v) => { const n = document.getElementById(id); if (n) n.value = v; };
-    const enEl = document.getElementById("paperEnabled");
-    if (enEl) enEl.checked = Boolean(cfg.enabled);
-    setVal("paperTf", cfg.timeframe || "1h");
-    setVal("paperOrderSize", cfg.order_size_try ?? cfg.order_size_usd);
-    setVal("paperMaxPos", cfg.max_positions);
-    setVal("paperSlPct", cfg.stop_loss_pct);
-    setVal("paperTpPct", cfg.take_profit_pct);
-    setVal("paperDllPct", cfg.daily_loss_limit_pct);
+    // Arka plan canlı yenilemelerinde kullanıcının değiştirdiği form alanlarını / onay kutusunu ezme!
+    if (syncForm) {
+      const setVal = (id, v) => { const n = document.getElementById(id); if (n) n.value = v; };
+      const enEl = document.getElementById("paperEnabled");
+      if (enEl) enEl.checked = Boolean(cfg.enabled);
+      setVal("paperTf", cfg.timeframe || "1h");
+      setVal("paperOrderSize", cfg.order_size_try ?? cfg.order_size_usd);
+      setVal("paperMaxPos", cfg.max_positions);
+      setVal("paperSlPct", cfg.stop_loss_pct);
+      setVal("paperTpPct", cfg.take_profit_pct);
+      setVal("paperDllPct", cfg.daily_loss_limit_pct);
+    }
 
     const kpiEl = document.getElementById("paperKpis");
     if (kpiEl) {
@@ -1549,7 +1552,7 @@
           await Promise.all([fetchMeta(), fetchSummaryStrip()]);
           if (state.view === "markets" && state.category !== "funds") await fetchAssets();
           else if (state.view === "foreign") await fetchForeign();
-          else if (state.view === "portfolio") await Promise.all([fetchPaperTrading(), fetchPortfolio()]);
+          else if (state.view === "portfolio") await Promise.all([fetchPaperTrading(false), fetchPortfolio()]);
         }
         if (st.analysis_version && st.analysis_version !== state.analysisVersion) {
           state.analysisVersion = st.analysis_version;
@@ -1774,6 +1777,30 @@
     if (res.ok) fetchSecurityInfo();
   });
   if (el.backtestForm) el.backtestForm.addEventListener("submit", (e) => { e.preventDefault(); runBacktestUi(); });
+
+  const paperEnabledEl = document.getElementById("paperEnabled");
+  if (paperEnabledEl) paperEnabledEl.addEventListener("change", async () => {
+    const res = await fetch("/api/paper/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: Boolean(paperEnabledEl.checked),
+        timeframe: document.getElementById("paperTf")?.value || "1d",
+        order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
+        max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
+        stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
+        take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
+        daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+      }),
+    });
+    const jd = await res.json().catch(() => ({}));
+    if (res.ok && jd.summary) {
+      renderPaperTrading(jd.summary, true);
+      showToast(paperEnabledEl.checked ? "Otomatik işlem botu AÇILDI ve kaydedildi!" : "Otomatik işlem botu duraklatıldı.");
+    } else {
+      showToast(jd.error || "Ayar kaydedilemedi.");
+    }
+  });
 
   const paperCfgForm = document.getElementById("paperConfigForm");
   if (paperCfgForm) paperCfgForm.addEventListener("submit", async (e) => {
