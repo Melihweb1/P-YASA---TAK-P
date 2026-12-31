@@ -1420,6 +1420,8 @@
       setVal("paperSlPct", cfg.stop_loss_pct);
       setVal("paperTpPct", cfg.take_profit_pct);
       setVal("paperDllPct", cfg.daily_loss_limit_pct);
+      setVal("paperBePct", cfg.breakeven_trigger_pct ?? 3);
+      setVal("paperTrPct", cfg.trailing_stop_pct ?? 3);
     }
 
     const kpiEl = document.getElementById("paperKpis");
@@ -1460,7 +1462,7 @@
         <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
         <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
         <td class="num mono">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
-        <td class="num mono" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span><div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
+        <td class="num mono" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
         <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
@@ -1791,6 +1793,8 @@
         stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
         take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
         daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+        breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
+        trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
       }),
     });
     const jd = await res.json().catch(() => ({}));
@@ -1816,6 +1820,8 @@
         stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
         take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
         daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+        breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
+        trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
       }),
     });
     const jd = await res.json().catch(() => ({}));

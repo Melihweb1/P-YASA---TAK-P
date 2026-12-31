@@ -326,6 +326,20 @@ def init_db() -> None:
         acols = [r["name"] for r in conn.execute("PRAGMA table_info(alarms)").fetchall()]
         if "owner" not in acols:
             conn.execute("ALTER TABLE alarms ADD COLUMN owner TEXT NOT NULL DEFAULT 'admin';")
+        # Eski paper_accounts / paper_positions tablolarına Break-Even ve Trailing Stop sütunları ekle
+        pa_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_accounts)").fetchall()]
+        if pa_cols:
+            if "breakeven_trigger_pct" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN breakeven_trigger_pct REAL NOT NULL DEFAULT 3.0;")
+            if "trailing_stop_pct" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN trailing_stop_pct REAL NOT NULL DEFAULT 3.0;")
+        pp_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_positions)").fetchall()]
+        if pp_cols:
+            if "peak_price" not in pp_cols:
+                conn.execute("ALTER TABLE paper_positions ADD COLUMN peak_price REAL;")
+            if "stop_mode" not in pp_cols:
+                conn.execute("ALTER TABLE paper_positions ADD COLUMN stop_mode TEXT NOT NULL DEFAULT 'initial';")
+
         # Eski coin_signals tablosu tekil PK(symbol) ise yeni (symbol, timeframe) yapısına yükselt
         pk_cols = [
             r["name"]

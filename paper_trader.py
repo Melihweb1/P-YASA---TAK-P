@@ -20,6 +20,8 @@ DEFAULT_CONFIG = {
     "take_profit_pct": 8.0,
     "commission_pct": 0.1,
     "daily_loss_limit_pct": 8.0,
+    "breakeven_trigger_pct": 3.0,
+    "trailing_stop_pct": 3.0,
 }
 
 
@@ -93,6 +95,8 @@ def update_paper_config(owner: str, updates: dict) -> dict:
     tp = max(0.5, min(200.0, float(updates.get("take_profit_pct", acc["take_profit_pct"]))))
     comm = max(0.0, min(2.0, float(updates.get("commission_pct", acc["commission_pct"]))))
     dll = max(1.0, min(50.0, float(updates.get("daily_loss_limit_pct", acc["daily_loss_limit_pct"]))))
+    be_pct = max(0.0, min(50.0, float(updates.get("breakeven_trigger_pct", acc.get("breakeven_trigger_pct", 3.0)))))
+    tr_pct = max(0.0, min(50.0, float(updates.get("trailing_stop_pct", acc.get("trailing_stop_pct", 3.0)))))
     now = _now_iso()
 
     with get_conn() as conn:
@@ -101,10 +105,11 @@ def update_paper_config(owner: str, updates: dict) -> dict:
             UPDATE paper_accounts
             SET enabled = ?, timeframe = ?, order_size_usd = ?, max_positions = ?,
                 stop_loss_pct = ?, take_profit_pct = ?, commission_pct = ?,
-                daily_loss_limit_pct = ?, updated_at = ?
+                daily_loss_limit_pct = ?, breakeven_trigger_pct = ?, trailing_stop_pct = ?,
+                updated_at = ?
             WHERE owner = ?
             """,
-            (1 if enabled else 0, tf, order_size, max_pos, sl, tp, comm, dll, now, acc["owner"]),
+            (1 if enabled else 0, tf, order_size, max_pos, sl, tp, comm, dll, be_pct, tr_pct, now, acc["owner"]),
         )
     return ensure_paper_account(owner)
 
@@ -190,10 +195,10 @@ def _execute_buy(
         """
         INSERT INTO paper_positions (
             owner, symbol, quantity, entry_price, cost_usd, fee_paid,
-            stop_price, target_price, signal_score, reason, opened_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            stop_price, target_price, peak_price, stop_mode, signal_score, reason, opened_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'initial', ?, ?, ?)
         """,
-        (acc["owner"], sym, qty, price_usd, spend_try, fee_try, stop_price_usd, target_price_usd, signal_score, reason, now),
+        (acc["owner"], sym, qty, price_usd, spend_try, fee_try, stop_price_usd, target_price_usd, price_usd, signal_score, reason, now),
     )
     conn.execute(
         """
@@ -303,16 +308,57 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
 
     with get_conn() as conn:
         positions = conn.execute("SELECT * FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchall()
+        be_pct = float(acc.get("breakeven_trigger_pct") or 0.0)
+        tr_pct = float(acc.get("trailing_stop_pct") or 0.0)
+        comm_rate = float(acc.get("commission_pct") or 0.1) / 100.0
+        raised_stops = 0
+
         for pos in positions:
             sym = pos["symbol"]
             price_usd = get_latest_price_value(sym)
             if not price_usd or price_usd <= 0:
                 continue
             price_usd = float(price_usd)
+            entry_usd = float(pos["entry_price"])
+            cur_stop = float(pos["stop_price"]) if pos["stop_price"] else 0.0
+            peak_usd = max(float(pos["peak_price"] or entry_usd), price_usd)
+            stop_mode = pos["stop_mode"] or "initial"
+
+            # Başabaş (Break-Even) ve İz Süren (Trailing) Stop sadece YUKARI hareket eder!
+            gain_pct = ((peak_usd - entry_usd) / entry_usd * 100.0) if entry_usd > 0 else 0.0
+            new_stop = cur_stop
+            new_mode = stop_mode
+
+            if be_pct > 0 and gain_pct >= be_pct:
+                # Alış + satış komisyonu + %0.05 tampon = gerçek başabaş
+                be_price = entry_usd * (1.0 + 2.0 * comm_rate + 0.0005)
+                if be_price > new_stop:
+                    new_stop = be_price
+                    new_mode = "breakeven"
+
+            if tr_pct > 0 and gain_pct >= max(tr_pct, be_pct * 0.5):
+                tr_price = peak_usd * (1.0 - tr_pct / 100.0)
+                if tr_price > new_stop:
+                    new_stop = tr_price
+                    new_mode = "trailing"
+
+            if new_stop > cur_stop + 1e-12 or peak_usd > float(pos["peak_price"] or 0.0) + 1e-12:
+                conn.execute(
+                    "UPDATE paper_positions SET stop_price = ?, peak_price = ?, stop_mode = ? WHERE id = ?",
+                    (new_stop, peak_usd, new_mode, pos["id"]),
+                )
+                if new_stop > cur_stop + 1e-12:
+                    raised_stops += 1
+
             sig = sig_map.get(sym)
             sell_reason = None
-            if pos["stop_price"] and price_usd <= float(pos["stop_price"]):
-                sell_reason = "Stop-Loss"
+            if new_stop > 0 and price_usd <= new_stop:
+                if new_mode == "trailing":
+                    sell_reason = "İz Süren Stop (Trailing)"
+                elif new_mode == "breakeven":
+                    sell_reason = "Başabaş Stop (Break-Even)"
+                else:
+                    sell_reason = "Stop-Loss"
             elif pos["target_price"] and price_usd >= float(pos["target_price"]):
                 sell_reason = "Take-Profit"
             elif sig and sig.get("action") == "sell":
@@ -372,6 +418,8 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
             note_parts.append(f"{len(closed)} satış")
         if opened:
             note_parts.append(f"{len(opened)} alım")
+        if raised_stops:
+            note_parts.append(f"{raised_stops} stop yukarı taşındı")
         if not note_parts:
             note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
         note = " · ".join(note_parts)
@@ -423,6 +471,8 @@ def get_paper_chart_markers(owner: str, symbol: str) -> dict:
             "entry_price": float(pos["entry_price"]),
             "stop_price": float(pos["stop_price"]) if pos["stop_price"] else None,
             "target_price": float(pos["target_price"]) if pos["target_price"] else None,
+            "peak_price": float(pos["peak_price"]) if pos["peak_price"] else float(pos["entry_price"]),
+            "stop_mode": pos["stop_mode"] or "initial",
             "cost_try": round(float(pos["cost_usd"]), 2),
             "unrealized_try": round(unrl_try, 2),
             "unrealized_pct": round(unrl_pct, 2),

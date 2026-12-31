@@ -767,7 +767,11 @@
         const pos = pm.position;
         const unrlSign = pos.unrealized_try >= 0 ? "+" : "";
         drawTradeLine(pos.entry_price, "#2962ff", `GİRİŞ ${fmtAxis(pos.entry_price, curr)} (${unrlSign}${pos.unrealized_try.toLocaleString("tr-TR", { maximumFractionDigits: 0 })} ₺)`, null);
-        if (pos.stop_price) drawTradeLine(pos.stop_price, "#ef5350", `STOP ${fmtAxis(pos.stop_price, curr)}`, [5, 4]);
+        if (pos.stop_price) {
+          const sLbl = pos.stop_mode === "trailing" ? "İZ SÜREN STOP" : pos.stop_mode === "breakeven" ? "BAŞABAŞ STOP" : "STOP";
+          const sCol = pos.stop_mode === "trailing" ? "#14b8a6" : pos.stop_mode === "breakeven" ? "#60a5fa" : "#ef5350";
+          drawTradeLine(pos.stop_price, sCol, `${sLbl} ${fmtAxis(pos.stop_price, curr)}`, [5, 4]);
+        }
         if (pos.target_price) drawTradeLine(pos.target_price, "#26a69a", `HEDEF ${fmtAxis(pos.target_price, curr)}`, [5, 4]);
       }
 
