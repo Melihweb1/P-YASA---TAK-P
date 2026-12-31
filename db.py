@@ -384,6 +384,8 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN breakeven_trigger_pct REAL NOT NULL DEFAULT 3.0;")
             if "trailing_stop_pct" not in pa_cols:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN trailing_stop_pct REAL NOT NULL DEFAULT 3.0;")
+            if "auto_orders_enabled" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN auto_orders_enabled INTEGER NOT NULL DEFAULT 1;")
         pp_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_positions)").fetchall()]
         if pp_cols:
             if "peak_price" not in pp_cols:

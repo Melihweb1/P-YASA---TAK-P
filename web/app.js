@@ -1472,6 +1472,8 @@
       const setVal = (id, v) => { const n = document.getElementById(id); if (n) n.value = v; };
       const enEl = document.getElementById("paperEnabled");
       if (enEl) enEl.checked = Boolean(cfg.enabled);
+      const aoEl = document.getElementById("paperAutoOrders");
+      if (aoEl) aoEl.checked = cfg.auto_orders_enabled !== false;
       setVal("paperTf", cfg.timeframe || "1h");
       setVal("paperOrderSize", cfg.order_size_try ?? cfg.order_size_usd);
       setVal("paperMaxPos", cfg.max_positions);
@@ -1511,13 +1513,18 @@
       });
     }
 
-    // Bekleyen Emirler (Limit / Stop)
+    // Bekleyen Emirler (Limit / Stop — Otomatik & Manuel)
     const ordEl = document.getElementById("paperOrdersTbody");
     const ordEmptyEl = document.getElementById("paperOrdersEmpty");
     const ordWrapEl = document.getElementById("paperOrdersTableWrap");
     const ordCntEl = document.getElementById("paperOrdersCount");
     const openOrders = d.orders || [];
-    if (ordCntEl) ordCntEl.textContent = `${openOrders.length} açık emir`;
+    const autoCnt = openOrders.filter((o) => o.is_auto).length;
+    if (ordCntEl) {
+      ordCntEl.textContent = autoCnt > 0
+        ? `${openOrders.length} açık emir (${autoCnt} oto)`
+        : `${openOrders.length} açık emir`;
+    }
     if (ordEl && !ordEl._delegated) {
       ordEl._delegated = true;
       ordEl.addEventListener("click", async (e) => {
@@ -1553,6 +1560,12 @@
         const ordHtml = openOrders.map((o) => {
           const isBuy = o.side === "BUY";
           const typeTr = o.order_type === "STOP" ? "STOP" : "LİMİT";
+          const srcBadge = o.is_auto
+            ? `<span class="po-src-badge oto" title="Otomatik risk/kâr emri">OTO</span>`
+            : `<span class="po-src-badge man" title="Senin verdiğin manuel emir">MANUEL</span>`;
+          const noteLine = o.note_clean
+            ? `<div class="po-order-note">${esc(o.note_clean)}</div>`
+            : "";
           const dist = o.distance_pct !== null && o.distance_pct !== undefined
             ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${o.distance_pct >= 0 ? "+" : ""}${Number(o.distance_pct).toFixed(2)}%</div>`
             : "";
@@ -1562,7 +1575,7 @@
             : `<span style="color:var(--text-dim)">Otomatik</span>`;
           return `<tr>
             <td><strong>${esc(o.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(o.created_at)}</div></td>
-            <td><span class="po-order-tag ${isBuy ? "buy" : "sell"}">${typeTr} ${isBuy ? "AL" : "SAT"}</span></td>
+            <td><span class="po-order-tag ${isBuy ? "buy" : "sell"}">${typeTr} ${isBuy ? "AL" : "SAT"}</span>${srcBadge}${noteLine}</td>
             <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(o.target_price, "USD")}</td>
             <td class="num mono">${o.live_price ? fmtPrice(o.live_price, "USD") : "—"}${dist}</td>
             <td class="num mono">${amtTxt}</td>
@@ -2066,6 +2079,22 @@
     throw lastErr || new Error("Sunucuya ulaşılamadı");
   }
 
+  function _collectPaperConfigPayload(overrides = {}) {
+    return {
+      enabled: Boolean(document.getElementById("paperEnabled")?.checked),
+      auto_orders_enabled: document.getElementById("paperAutoOrders") ? Boolean(document.getElementById("paperAutoOrders").checked) : true,
+      timeframe: document.getElementById("paperTf")?.value || "1h",
+      order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
+      max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
+      stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
+      take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
+      daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
+      breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
+      trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
+      ...overrides,
+    };
+  }
+
   const paperEnabledEl = document.getElementById("paperEnabled");
   if (paperEnabledEl) paperEnabledEl.addEventListener("change", async () => {
     const nextChecked = Boolean(paperEnabledEl.checked);
@@ -2074,17 +2103,7 @@
       const res = await apiFetch("/api/paper/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          enabled: nextChecked,
-          timeframe: document.getElementById("paperTf")?.value || "1d",
-          order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
-          max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
-          stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
-          take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
-          daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
-          breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
-          trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
-        }),
+        body: JSON.stringify(_collectPaperConfigPayload({ enabled: nextChecked })),
       });
       const jd = await res.json().catch(() => ({}));
       if (res.ok && jd.summary) {
@@ -2102,6 +2121,34 @@
     }
   });
 
+  const paperAutoOrdersEl = document.getElementById("paperAutoOrders");
+  if (paperAutoOrdersEl) paperAutoOrdersEl.addEventListener("change", async () => {
+    const nextChecked = Boolean(paperAutoOrdersEl.checked);
+    paperAutoOrdersEl.disabled = true;
+    try {
+      const res = await apiFetch("/api/paper/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(_collectPaperConfigPayload({ auto_orders_enabled: nextChecked })),
+      });
+      const jd = await res.json().catch(() => ({}));
+      if (res.ok && jd.summary) {
+        renderPaperTrading(jd.summary, true);
+        showToast(nextChecked
+          ? "Otomatik emirler AÇILDI — kademeli TP/SL ve dip alım emirleri hazırlandı!"
+          : "Otomatik emirler kapatıldı (manuel emirlerin korundu).");
+      } else {
+        paperAutoOrdersEl.checked = !nextChecked;
+        showToast(jd.error || "Ayar kaydedilemedi.");
+      }
+    } catch {
+      paperAutoOrdersEl.checked = !nextChecked;
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      paperAutoOrdersEl.disabled = false;
+    }
+  });
+
   const paperCfgForm = document.getElementById("paperConfigForm");
   if (paperCfgForm) paperCfgForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2112,20 +2159,10 @@
       const res = await apiFetch("/api/paper/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          enabled: Boolean(document.getElementById("paperEnabled")?.checked),
-          timeframe: document.getElementById("paperTf")?.value || "1h",
-          order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
-          max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
-          stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
-          take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
-          daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
-          breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
-          trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
-        }),
+        body: JSON.stringify(_collectPaperConfigPayload()),
       });
       const jd = await res.json().catch(() => ({}));
-      if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ayarları kaydedildi."); }
+      if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ve otomatik emir ayarları kaydedildi."); }
       else showToast(jd.error || "Kaydedilemedi.");
     } catch {
       showToast("Sunucuya ulaşılamadı, tekrar deneyin.");

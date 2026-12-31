@@ -26,6 +26,7 @@ DEFAULT_CONFIG = {
     "daily_loss_limit_pct": 8.0,
     "breakeven_trigger_pct": 3.0,
     "trailing_stop_pct": 3.0,
+    "auto_orders_enabled": True,
 }
 
 
@@ -111,6 +112,7 @@ def ensure_paper_account(owner: str) -> dict:
                     row = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
     d = dict(row)
     d["enabled"] = bool(d["enabled"])
+    d["auto_orders_enabled"] = bool(d.get("auto_orders_enabled", 1))
     d["currency"] = "TRY"
     d["order_size_try"] = float(d["order_size_usd"])
     return d
@@ -120,6 +122,7 @@ def update_paper_config(owner: str, updates: dict) -> dict:
     with _PAPER_LOCK:
         acc = ensure_paper_account(owner)
         enabled = bool(updates.get("enabled", acc["enabled"]))
+        auto_orders = bool(updates.get("auto_orders_enabled", acc.get("auto_orders_enabled", True)))
         tf = str(updates.get("timeframe", acc["timeframe"])).lower()
         if tf not in ("1h", "1d"):
             tf = "1h"
@@ -138,15 +141,26 @@ def update_paper_config(owner: str, updates: dict) -> dict:
             conn.execute(
                 """
                 UPDATE paper_accounts
-                SET enabled = ?, timeframe = ?, order_size_usd = ?, max_positions = ?,
+                SET enabled = ?, auto_orders_enabled = ?, timeframe = ?, order_size_usd = ?, max_positions = ?,
                     stop_loss_pct = ?, take_profit_pct = ?, commission_pct = ?,
                     daily_loss_limit_pct = ?, breakeven_trigger_pct = ?, trailing_stop_pct = ?,
                     updated_at = ?
                 WHERE owner = ?
                 """,
-                (1 if enabled else 0, tf, order_size, max_pos, sl, tp, comm, dll, be_pct, tr_pct, now, acc["owner"]),
+                (1 if enabled else 0, 1 if auto_orders else 0, tf, order_size, max_pos, sl, tp, comm, dll, be_pct, tr_pct, now, acc["owner"]),
             )
-        return ensure_paper_account(owner)
+            if not auto_orders:
+                conn.execute(
+                    "UPDATE paper_orders SET status = 'CANCELED' WHERE owner = ? AND status = 'OPEN' AND note LIKE '[OTO:%'",
+                    (acc["owner"],),
+                )
+        updated_acc = ensure_paper_account(owner)
+        if auto_orders:
+            try:
+                sync_auto_paper_orders(acc["owner"])
+            except Exception:
+                pass
+        return updated_acc
 
 
 def reset_paper_account(owner: str, initial_cash: float = 100000.0) -> dict:
@@ -339,6 +353,11 @@ def _execute_sell(conn, acc: dict, pos_row, price_usd: float, reason: str, sell_
         )
         if del_cur.rowcount == 0:
             return None
+        # Pozisyon tamamen kapandığı için kalan [OTO] satış emirlerini temizle
+        conn.execute(
+            "UPDATE paper_orders SET status = 'CANCELED' WHERE owner = ? AND symbol = ? AND side = 'SELL' AND status = 'OPEN' AND note LIKE '[OTO:%'",
+            (acc["owner"], pos_row["symbol"]),
+        )
     else:
         rem_qty = max(0.0, total_qty - qty)
         rem_cost = max(0.0, total_cost - cost_try)
@@ -421,8 +440,14 @@ def manual_paper_buy(
             )
             if not ok:
                 return False, "Yetersiz sanal nakit (en az 250 ₺ gerekli)."
+        if acc.get("auto_orders_enabled", True):
+            try:
+                sync_auto_paper_orders(acc["owner"])
+            except Exception:
+                pass
     verb = "pozisyonuna ekleme yapıldı" if existing else "sanal olarak alındı"
-    return True, f"{sym} {verb} ({amount_try:,.2f} ₺ · ${price_usd:,.4f})."
+    extra = " · Kademeli TP/SL emirleri otomatik kuruldu." if acc.get("auto_orders_enabled", True) else "."
+    return True, f"{sym} {verb} ({amount_try:,.2f} ₺ · ${price_usd:,.4f}){extra}"
 
 
 def manual_paper_sell(owner: str, symbol: str, sell_pct: float = 100.0) -> tuple[bool, str]:
@@ -640,7 +665,14 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                 own_u = str(order["owner"]).strip().lower()
                 acc = acc_cache.get(own_u)
                 if acc is None:
-                    acc = ensure_paper_account(own_u)
+                    arow = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own_u,)).fetchone()
+                    if not arow:
+                        continue
+                    acc = dict(arow)
+                    acc["enabled"] = bool(acc["enabled"])
+                    acc["auto_orders_enabled"] = bool(acc.get("auto_orders_enabled", 1))
+                    acc["currency"] = "TRY"
+                    acc["order_size_try"] = float(acc["order_size_usd"])
                     acc_cache[own_u] = acc
 
                 now = _now_iso()
@@ -652,8 +684,12 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                 if claim.rowcount == 0:
                     continue
 
+                raw_note = str(order["note"] or "")
+                is_oto_tp1 = raw_note.startswith("[OTO:TP1]")
+                clean_note = raw_note.split("]", 1)[1].strip() if raw_note.startswith("[OTO:") and "]" in raw_note else ""
+
                 if sd == "BUY":
-                    lbl = "Limit Alım Emri" if otype == "LIMIT" else "Stop Alım Emri"
+                    lbl = clean_note or ("Limit Alım Emri" if otype == "LIMIT" else "Stop Alım Emri")
                     sp = _parse_opt_float(order["stop_price"])
                     tp = _parse_opt_float(order["target_tp_price"])
                     ok = _execute_buy(
@@ -676,7 +712,7 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                             ("Tetiklendi ancak yeterli sanal nakit yoktu.", order["id"]),
                         )
                 else:
-                    lbl = "Limit Satış Emri" if otype == "LIMIT" else "Stop Satış Emri"
+                    lbl = clean_note or ("Limit Satış Emri" if otype == "LIMIT" else "Stop Satış Emri")
                     pos = conn.execute(
                         "SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?",
                         (own_u, sym),
@@ -690,6 +726,26 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                     pnl = _execute_sell(conn, acc, pos, live_usd, f"{lbl} (${target:,.4f})", sell_pct=float(order["sell_pct"] or 100.0))
                     if pnl is not None:
                         executed.append({"id": order["id"], "owner": own_u, "symbol": sym, "side": "SELL", "price": live_usd, "pnl_try": round(pnl, 2)})
+                        # 1. Kademe Kâr Al (%50) gerçekleşince kalan yarının stopunu hemen Başabaş (sıfır risk) seviyesine çek!
+                        if is_oto_tp1:
+                            rem_pos = conn.execute(
+                                "SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?",
+                                (own_u, sym),
+                            ).fetchone()
+                            if rem_pos:
+                                entry_u = float(rem_pos["entry_price"])
+                                comm_r = float(acc.get("commission_pct") or 0.1) / 100.0
+                                be_price = entry_u * (1.0 + 2.0 * comm_r + 0.0005)
+                                cur_sl = float(rem_pos["stop_price"] or 0.0)
+                                if be_price > cur_sl:
+                                    conn.execute(
+                                        "UPDATE paper_positions SET stop_price = ?, stop_mode = 'breakeven' WHERE id = ?",
+                                        (be_price, rem_pos["id"]),
+                                    )
+                                    conn.execute(
+                                        "UPDATE paper_orders SET target_price = ?, note = ? WHERE owner = ? AND symbol = ? AND status = 'OPEN' AND note LIKE '[OTO:SL]%'",
+                                        (be_price, "[OTO:SL] Başabaş Koruma Stopu (Risk Sıfır)", own_u, sym),
+                                    )
                     else:
                         conn.execute(
                             "UPDATE paper_orders SET status = 'FAILED', note = ? WHERE id = ?",
@@ -699,7 +755,289 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
             if owner is None:
                 rem = conn.execute("SELECT COUNT(*) FROM paper_orders WHERE status = 'OPEN'").fetchone()[0]
                 _HAS_OPEN_ORDERS_HINT = rem > 0
+
+        # Yeni alım emri dolduysa, açılan pozisyonlara otomatik TP1/TP2/SL kademeli koruma emirlerini hemen kur
+        bought_owners = {ev["owner"] for ev in executed if ev.get("side") == "BUY"}
+        for own_u in bought_owners:
+            acc = acc_cache.get(own_u) or ensure_paper_account(own_u)
+            if acc.get("auto_orders_enabled", True):
+                try:
+                    sync_auto_paper_orders(own_u)
+                except Exception:
+                    pass
     return executed
+
+
+def sync_auto_paper_orders(
+    owner: str,
+    conn=None,
+    acc: dict | None = None,
+    scan_all: list | None = None,
+    live_map: dict | None = None,
+    today_loss_breached: bool = False,
+) -> dict:
+    """
+    Otomatik risk azaltıcı kademeli emir motoru:
+      1. Açık her pozisyon için:
+         - [OTO:TP1] 1. Kademe Kâr Al (%50 sat, hedef yolun yarısı -> dolunca stop otomatik başabaşa çekilir)
+         - [OTO:TP2] 2. Kademe Ana Hedef (kalan %100'ü ana hedefte kârla kapat)
+         - [OTO:SL]  Koruma Stopu (stop yukarı taşındıkça otomatik güncellenir)
+      2. Otomatik bot açıksa ve boş nakit/slot varsa:
+         - [OTO:DIP] Güçlü sinyalli coinlerde geri çekilmeye (-%1.5 .. -%3) otomatik Limit Alım emri hazırlar
+           ve sinyali bozulan/uzaklaşan eski dip emirlerini iptal eder.
+      3. Kullanıcının kendi manuel emirlerine ASLA dokunmaz.
+    """
+    global _HAS_OPEN_ORDERS_HINT
+    own = (owner or "admin").strip().lower()
+    stats = {"created": 0, "updated": 0, "canceled": 0}
+
+    with _PAPER_LOCK:
+        if acc is None:
+            if conn is None:
+                acc = ensure_paper_account(own)
+            else:
+                arow = conn.execute("SELECT * FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
+                if not arow:
+                    return stats
+                acc = dict(arow)
+                acc["enabled"] = bool(acc["enabled"])
+                acc["auto_orders_enabled"] = bool(acc.get("auto_orders_enabled", 1))
+                acc["currency"] = "TRY"
+                acc["order_size_try"] = float(acc["order_size_usd"])
+        if not acc.get("auto_orders_enabled", True):
+            return stats
+
+        own_conn_ctx = None
+        if conn is None:
+            own_conn_ctx = get_conn()
+            conn = own_conn_ctx.__enter__()
+
+        try:
+            positions = conn.execute("SELECT * FROM paper_positions WHERE owner = ?", (own,)).fetchall()
+            open_orders = conn.execute(
+                "SELECT * FROM paper_orders WHERE owner = ? AND status = 'OPEN' ORDER BY id ASC",
+                (own,),
+            ).fetchall()
+
+            pos_map = {str(p["symbol"]).upper().strip(): p for p in positions}
+            tf = acc["timeframe"]
+            if scan_all is None and acc["enabled"]:
+                scan_all = get_latest_coin_scan(action_filter="all", timeframe=tf).get("items", [])
+            scan_all = scan_all or []
+            sig_map = {str(x["symbol"]).upper().strip(): x for x in scan_all}
+
+            need_syms = set(pos_map.keys())
+            for o in open_orders:
+                need_syms.add(str(o["symbol"]).upper().strip())
+            if acc["enabled"] and not today_loss_breached:
+                for cand in scan_all:
+                    if cand.get("action") in ("buy", "buy_watch") and float(cand.get("score") or 0) >= 52:
+                        need_syms.add(str(cand["symbol"]).upper().strip())
+
+            if live_map is None:
+                live_map, _, _ = _get_live_coin_prices(list(need_syms), max_age_sec=3.0)
+            else:
+                missing = [s for s in need_syms if s not in live_map]
+                if missing:
+                    extra, _, _ = _get_live_coin_prices(missing, max_age_sec=3.0)
+                    live_map = {**live_map, **extra}
+
+            # Mevcut [OTO:*] emirlerini sınıflandır
+            oto_by_tag: dict[tuple[str, str], dict] = {}
+            open_buy_syms: set[str] = set()
+            open_dip_orders: list[dict] = []
+            reserved_buy_try = 0.0
+
+            for o in open_orders:
+                sym_u = str(o["symbol"]).upper().strip()
+                note = str(o["note"] or "")
+                side_u = str(o["side"]).upper()
+                if side_u == "BUY":
+                    open_buy_syms.add(sym_u)
+                    reserved_buy_try += float(o["amount_try"] or 0.0)
+                tag = None
+                for t in ("[OTO:TP1]", "[OTO:TP2]", "[OTO:SL]", "[OTO:DIP]"):
+                    if note.startswith(t):
+                        tag = t
+                        break
+                if not tag:
+                    continue
+
+                # 1) Yetim [OTO] satış emri (pozisyon artık yok) -> iptal et
+                if tag in ("[OTO:TP1]", "[OTO:TP2]", "[OTO:SL]") and sym_u not in pos_map:
+                    conn.execute("UPDATE paper_orders SET status = 'CANCELED' WHERE id = ?", (o["id"],))
+                    stats["canceled"] += 1
+                    continue
+
+                # 2) [OTO:DIP] emri için pozisyon zaten açılmışsa veya sinyal bozulduysa veya fiyat çok uzaklaştıysa iptal et
+                if tag == "[OTO:DIP]":
+                    live_u = float(live_map.get(sym_u) or 0.0)
+                    sig = sig_map.get(sym_u)
+                    bad_sig = sig is not None and sig.get("action") in ("sell", "caution")
+                    too_far = live_u > 0 and ((live_u - float(o["target_price"])) / live_u * 100.0) > 7.5
+                    if sym_u in pos_map or not acc["enabled"] or today_loss_breached or bad_sig or too_far:
+                        conn.execute("UPDATE paper_orders SET status = 'CANCELED' WHERE id = ?", (o["id"],))
+                        stats["canceled"] += 1
+                        reserved_buy_try = max(0.0, reserved_buy_try - float(o["amount_try"] or 0.0))
+                        open_buy_syms.discard(sym_u)
+                        continue
+                    open_dip_orders.append(dict(o))
+
+                oto_by_tag[(sym_u, tag)] = dict(o)
+
+            now = _now_iso()
+            sl_pct = float(acc.get("stop_loss_pct") or 4.0)
+            tp_pct = float(acc.get("take_profit_pct") or 8.0)
+
+            # 3) Her açık pozisyon için Kademeli TP1 (%50), Ana Hedef TP2 (%100 kalan) ve Koruma Stopu (SL)
+            for sym_u, pos in pos_map.items():
+                entry_u = float(pos["entry_price"])
+                live_u = float(live_map.get(sym_u) or entry_u)
+                stop_u = float(pos["stop_price"]) if pos["stop_price"] else entry_u * (1.0 - sl_pct / 100.0)
+                target_u = float(pos["target_price"]) if pos["target_price"] else entry_u * (1.0 + tp_pct / 100.0)
+                stop_mode = str(pos["stop_mode"] or "initial")
+
+                # TP1: Yolun %50'sinde yarısını kârla sat -> dolunca stop başabaşa çekilir
+                tp1_u = entry_u + (target_u - entry_u) * 0.5
+                tp1_pct = ((tp1_u - entry_u) / entry_u * 100.0) if entry_u > 0 else (tp_pct * 0.5)
+                already_tp1 = conn.execute(
+                    "SELECT 1 FROM paper_orders WHERE owner = ? AND symbol = ? AND status = 'FILLED' AND note LIKE '[OTO:TP1]%' AND filled_at >= ? LIMIT 1",
+                    (own, sym_u, str(pos["opened_at"] or "")),
+                ).fetchone()
+                if not already_tp1 and stop_mode == "initial" and tp1_u > max(entry_u * 1.006, live_u * 1.002) and tp1_u < target_u * 0.994:
+                    ex_tp1 = oto_by_tag.get((sym_u, "[OTO:TP1]"))
+                    tp1_note = f"[OTO:TP1] 1. Kademe Kâr Al (+%{tp1_pct:.1f} · %50 Sat & Stop Başabaş)"
+                    if ex_tp1 is None:
+                        conn.execute(
+                            """
+                            INSERT INTO paper_orders (
+                                owner, symbol, side, order_type, target_price, amount_try, sell_pct,
+                                stop_price, target_tp_price, note, status, created_at
+                            ) VALUES (?, ?, 'SELL', 'LIMIT', ?, NULL, 50.0, NULL, NULL, ?, 'OPEN', ?)
+                            """,
+                            (own, sym_u, tp1_u, tp1_note, now),
+                        )
+                        stats["created"] += 1
+                    elif abs(float(ex_tp1["target_price"]) - tp1_u) / tp1_u > 0.005:
+                        conn.execute(
+                            "UPDATE paper_orders SET target_price = ?, note = ? WHERE id = ?",
+                            (tp1_u, tp1_note, ex_tp1["id"]),
+                        )
+                        stats["updated"] += 1
+
+                # TP2: Ana hedef (kalan %100'ü sat)
+                tp2_pct = ((target_u - entry_u) / entry_u * 100.0) if entry_u > 0 else tp_pct
+                if target_u > max(entry_u * 1.008, live_u * 1.002):
+                    ex_tp2 = oto_by_tag.get((sym_u, "[OTO:TP2]"))
+                    tp2_note = f"[OTO:TP2] 2. Kademe Ana Hedef (+%{tp2_pct:.1f} · Kalan %100)"
+                    if ex_tp2 is None:
+                        conn.execute(
+                            """
+                            INSERT INTO paper_orders (
+                                owner, symbol, side, order_type, target_price, amount_try, sell_pct,
+                                stop_price, target_tp_price, note, status, created_at
+                            ) VALUES (?, ?, 'SELL', 'LIMIT', ?, NULL, 100.0, NULL, NULL, ?, 'OPEN', ?)
+                            """,
+                            (own, sym_u, target_u, tp2_note, now),
+                        )
+                        stats["created"] += 1
+                    elif abs(float(ex_tp2["target_price"]) - target_u) / target_u > 0.005:
+                        conn.execute(
+                            "UPDATE paper_orders SET target_price = ?, note = ? WHERE id = ?",
+                            (target_u, tp2_note, ex_tp2["id"]),
+                        )
+                        stats["updated"] += 1
+
+                # SL: Koruma Stopu (Break-Even / Trailing Stop ile yukarı güncellenir)
+                if 0 < stop_u < live_u * 0.998:
+                    sl_dist = abs((entry_u - stop_u) / entry_u * 100.0) if entry_u > 0 else sl_pct
+                    if stop_mode == "trailing":
+                        sl_note = "[OTO:SL] İz Süren Kâr Koruma Stopu"
+                    elif stop_mode == "breakeven":
+                        sl_note = "[OTO:SL] Başabaş Koruma Stopu (Risk Sıfır)"
+                    else:
+                        sl_note = f"[OTO:SL] Koruma Stop-Loss (-%{sl_dist:.1f})"
+                    ex_sl = oto_by_tag.get((sym_u, "[OTO:SL]"))
+                    if ex_sl is None:
+                        conn.execute(
+                            """
+                            INSERT INTO paper_orders (
+                                owner, symbol, side, order_type, target_price, amount_try, sell_pct,
+                                stop_price, target_tp_price, note, status, created_at
+                            ) VALUES (?, ?, 'SELL', 'STOP', ?, NULL, 100.0, NULL, NULL, ?, 'OPEN', ?)
+                            """,
+                            (own, sym_u, stop_u, sl_note, now),
+                        )
+                        stats["created"] += 1
+                    elif abs(float(ex_sl["target_price"]) - stop_u) / max(stop_u, 1e-9) > 0.002 or ex_sl["note"] != sl_note:
+                        conn.execute(
+                            "UPDATE paper_orders SET target_price = ?, note = ? WHERE id = ?",
+                            (stop_u, sl_note, ex_sl["id"]),
+                        )
+                        stats["updated"] += 1
+
+            # 4) Otomatik bot aktifse, güçlü adaylara düşük riskli Geri Çekilme (Dip) Limit Alım emri hazırla
+            if acc["enabled"] and not today_loss_breached and scan_all:
+                cash_row = conn.execute("SELECT cash FROM paper_accounts WHERE owner = ?", (own,)).fetchone()
+                cur_cash = float(cash_row["cash"]) if cash_row else float(acc["cash"])
+                free_cash = max(0.0, cur_cash - reserved_buy_try)
+                max_pos = int(acc.get("max_positions") or 5)
+                slots_left = max(0, max_pos - len(pos_map) - len(open_dip_orders))
+                order_sz = float(acc.get("order_size_usd") or 15000.0)
+                dip_pct_base = max(1.2, min(3.0, sl_pct * 0.5))
+
+                if slots_left > 0 and free_cash >= 250.0:
+                    cands = sorted(
+                        [
+                            c for c in scan_all
+                            if c.get("action") in ("buy", "buy_watch")
+                            and float(c.get("score") or 0) >= 52
+                            and str(c["symbol"]).upper().strip() not in pos_map
+                            and str(c["symbol"]).upper().strip() not in open_buy_syms
+                        ],
+                        key=lambda x: (1 if x.get("action") == "buy" else 0, float(x.get("score") or 0)),
+                        reverse=True,
+                    )
+                    for cand in cands:
+                        if slots_left <= 0 or free_cash < 250.0:
+                            break
+                        sym_u = str(cand["symbol"]).upper().strip()
+                        live_u = float(live_map.get(sym_u) or 0.0)
+                        if live_u <= 0:
+                            continue
+                        is_strong = cand.get("action") == "buy"
+                        dip_pct = dip_pct_base if is_strong else min(3.5, dip_pct_base + 0.7)
+                        dip_price = live_u * (1.0 - dip_pct / 100.0)
+                        # Risk azaltıcı pozisyon boyutlandırma: güçlü sinyalde %85, izleme sinyalde %65 tutar
+                        alloc = min(order_sz * (0.85 if is_strong else 0.65), free_cash)
+                        if alloc < 250.0:
+                            continue
+                        alloc = round(alloc, 2)
+                        sl_p = dip_price * (1.0 - sl_pct / 100.0)
+                        tp_p = dip_price * (1.0 + tp_pct / 100.0)
+                        sc = float(cand.get("score") or 0)
+                        dip_note = f"[OTO:DIP] Geri Çekilme Alımı (-%{dip_pct:.1f} · Skor {sc:.0f})"
+                        conn.execute(
+                            """
+                            INSERT INTO paper_orders (
+                                owner, symbol, side, order_type, target_price, amount_try, sell_pct,
+                                stop_price, target_tp_price, note, status, created_at
+                            ) VALUES (?, ?, 'BUY', 'LIMIT', ?, ?, 100.0, ?, ?, ?, 'OPEN', ?)
+                            """,
+                            (own, sym_u, dip_price, alloc, sl_p, tp_p, dip_note, now),
+                        )
+                        open_buy_syms.add(sym_u)
+                        free_cash -= alloc
+                        slots_left -= 1
+                        stats["created"] += 1
+
+            if stats["created"] > 0 or stats["updated"] > 0:
+                _HAS_OPEN_ORDERS_HINT = True
+        finally:
+            if own_conn_ctx is not None:
+                own_conn_ctx.__exit__(None, None, None)
+
+    return stats
 
 
 def check_paper_orders_for_all_users() -> int:
@@ -847,6 +1185,17 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                         open_cnt += 1
                         opened.append({"symbol": sym, "price_usd": round(float(price_usd), 6), "score": cand.get("score")})
 
+            auto_ord_stats = {"created": 0, "updated": 0, "canceled": 0}
+            if acc.get("auto_orders_enabled", True):
+                auto_ord_stats = sync_auto_paper_orders(
+                    acc["owner"],
+                    conn=conn,
+                    acc=acc,
+                    scan_all=scan_all,
+                    live_map=live_map,
+                    today_loss_breached=(today_pnl <= max_daily_loss),
+                )
+
             now = _now_iso()
             if closed:
                 note_parts.append(f"{len(closed)} satış")
@@ -854,6 +1203,10 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 note_parts.append(f"{len(opened)} alım")
             if raised_stops:
                 note_parts.append(f"{raised_stops} stop yukarı taşındı")
+            if auto_ord_stats["created"]:
+                note_parts.append(f"{auto_ord_stats['created']} oto emir hazırlandı")
+            if auto_ord_stats["updated"]:
+                note_parts.append(f"{auto_ord_stats['updated']} oto emir güncellendi")
             if not note_parts:
                 note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
             note = " · ".join(note_parts)
@@ -862,7 +1215,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 (now, note, now, acc["owner"]),
             )
 
-        return {"opened": opened, "closed": closed, "note": note, "summary": get_paper_summary(owner)}
+        return {"opened": opened, "closed": closed, "auto_orders": auto_ord_stats, "note": note, "summary": get_paper_summary(owner)}
 
 
 def run_paper_cycles_for_enabled_users() -> int:
@@ -964,6 +1317,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     else:
         acc = dict(acc_row)
         acc["enabled"] = bool(acc["enabled"])
+        acc["auto_orders_enabled"] = bool(acc.get("auto_orders_enabled", 1))
         acc["currency"] = "TRY"
         acc["order_size_try"] = float(acc["order_size_usd"])
 
@@ -1020,6 +1374,11 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
         live_usd = float(live_prices.get(sym_u) or 0.0)
         tprice = float(od["target_price"])
         dist_pct = ((tprice - live_usd) / live_usd * 100.0) if live_usd > 0 else None
+        raw_note = str(od.get("note") or "")
+        is_auto = raw_note.startswith("[OTO:")
+        clean_note = raw_note.split("]", 1)[1].strip() if (is_auto and "]" in raw_note) else raw_note
+        od["is_auto"] = is_auto
+        od["note_clean"] = clean_note
         od["live_price"] = live_usd if live_usd > 0 else None
         od["distance_pct"] = round(dist_pct, 2) if dist_pct is not None else None
         orders.append(od)
