@@ -1825,10 +1825,53 @@
 
   const paperRunBtn = document.getElementById("paperRunBtn");
   if (paperRunBtn) paperRunBtn.addEventListener("click", async () => {
-    const res = await fetch("/api/paper/run", { method: "POST" });
-    const jd = await res.json().catch(() => ({}));
-    if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast(jd.note || "Sinyal turu tamamlandı."); }
-    else showToast(jd.error || "Çalıştırılamadı.");
+    const banner = document.getElementById("paperRunBanner");
+    const origText = "Sinyal Turu Çalıştır";
+    paperRunBtn.disabled = true;
+    paperRunBtn.classList.remove("is-done");
+    paperRunBtn.textContent = "⏳ Kontrol ediliyor…";
+    if (banner) {
+      banner.className = "paper-run-banner is-running";
+      banner.textContent = "⏳ Canlı Binance fiyatları, Stop/Hedef ve indikatör sinyalleri kontrol ediliyor…";
+    }
+    const t0 = Date.now();
+    try {
+      const res = await fetch("/api/paper/run", { method: "POST" });
+      const jd = await res.json().catch(() => ({}));
+      const wait = Math.max(0, 480 - (Date.now() - t0));
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const ts = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      if (res.ok && jd.summary) {
+        renderPaperTrading(jd.summary, true);
+        const didTrade = (jd.opened?.length || 0) + (jd.closed?.length || 0) > 0;
+        paperRunBtn.classList.add("is-done");
+        paperRunBtn.textContent = didTrade ? "✓ İşlem Yapıldı!" : "✓ Kontrol Edildi";
+        if (banner) {
+          banner.className = `paper-run-banner${didTrade ? " has-trades" : ""}`;
+          banner.textContent = `✓ [${ts}] ${jd.note || "Sinyal turu tamamlandı."}`;
+        }
+        showToast(jd.note || "Sinyal turu tamamlandı.");
+      } else {
+        paperRunBtn.textContent = origText;
+        if (banner) {
+          banner.className = "paper-run-banner is-running";
+          banner.textContent = `⚠ [${ts}] ${jd.error || "Çalıştırılamadı."}`;
+        }
+        showToast(jd.error || "Çalıştırılamadı.");
+      }
+    } catch {
+      paperRunBtn.textContent = origText;
+      if (banner) {
+        banner.className = "paper-run-banner is-running";
+        banner.textContent = "⚠ Sunucuya ulaşılamadı.";
+      }
+    } finally {
+      paperRunBtn.disabled = false;
+      setTimeout(() => {
+        paperRunBtn.classList.remove("is-done");
+        paperRunBtn.textContent = origText;
+      }, 2400);
+    }
   });
 
   const paperResetBtn = document.getElementById("paperResetBtn");

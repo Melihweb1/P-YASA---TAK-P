@@ -1079,3 +1079,29 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
 .paper-cfg-grid button { height: 36px; width: 100%; justify-content: center; }
 .paper-buy-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 2px 4px; }
 .paper-buy-row input, .paper-buy-row button { height: 34px; }
+.paper-run-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(41, 98, 255, 0.12);
+  border: 1px solid rgba(41, 98, 255, 0.35);
+  color: #dbeafe;
+  animation: fadeSlideIn 0.2s ease-out;
+}
+.paper-run-banner.has-trades {
+  background: rgba(38, 166, 154, 0.15);
+  border-color: rgba(38, 166, 154, 0.45);
+  color: #99f6e4;
+}
+.paper-run-banner.is-running {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.4);
+  color: #fde68a;
+}
+#paperRunBtn.is-done { background: var(--green) !important; }
+@keyframes fadeSlideIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
