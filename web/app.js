@@ -298,9 +298,9 @@
       document.getElementById(`view-${name}`).classList.toggle("hidden", name !== v);
     });
     if (v === "foreign") fetchForeign();
-    else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); fetchPaperTrading(); }
+    else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
-    else if (v === "portfolio") fetchPortfolio();
+    else if (v === "portfolio") { fetchPaperTrading(); fetchPortfolio(); }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "news") fetchNews();
   }
