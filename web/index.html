@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=35" />
+  <link rel="stylesheet" href="/styles.css?v=36" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -521,14 +521,130 @@
           <button type="submit" class="ghost-btn">Ayarları Kaydet</button>
         </form>
 
-        <form id="paperBuyForm" class="paper-buy-row">
-          <span class="fc-preset-lbl">Hızlı Sanal Alım:</span>
-          <input type="text" id="paperBuySym" class="tv-select paper-buy-sym" placeholder="BTC, ETH, SOL…" maxlength="10" />
-          <input type="number" id="paperBuyAmt" class="tv-select paper-buy-amt" value="15000" min="500" step="500" />
-          <button type="submit" class="ghost-btn">Sanal Al (₺)</button>
-        </form>
+        <!-- Manuel Alım / Satım & Bekleyen Emir Paneli -->
+        <div class="paper-order-card" id="paperOrderCard">
+          <div class="po-head">
+            <div class="po-title">Manuel Alım / Satım &amp; Emir Paneli</div>
+            <div class="po-avail" id="paperOrderAvail">Kullanılabilir Nakit: —</div>
+          </div>
+
+          <div class="po-controls-top">
+            <div class="po-side-tabs" role="tablist" aria-label="Emir yönü">
+              <button type="button" class="po-side-btn active is-buy" id="paperSideBuy" data-side="BUY">AL (Alım)</button>
+              <button type="button" class="po-side-btn is-sell" id="paperSideSell" data-side="SELL">SAT (Satış)</button>
+            </div>
+            <div class="po-type-tabs" role="tablist" aria-label="Emir tipi">
+              <button type="button" class="po-type-btn active" id="paperTypeMarket" data-otype="MARKET">Piyasa (Anlık)</button>
+              <button type="button" class="po-type-btn" id="paperTypeLimit" data-otype="LIMIT">Limit Emir</button>
+              <button type="button" class="po-type-btn" id="paperTypeStop" data-otype="STOP">Stop Emir</button>
+            </div>
+          </div>
+
+          <div class="po-hint" id="paperOrderHint">Güncel canlı fiyattan hemen alım yapar (açık pozisyon varsa ortalamaya ekler).</div>
+
+          <form id="paperOrderForm" class="po-form" autocomplete="off">
+            <div class="po-grid">
+              <!-- Coin & Canlı Fiyat -->
+              <div class="po-field">
+                <label for="paperOrderSym">Coin Sembolü</label>
+                <div class="po-sym-row">
+                  <input type="text" id="paperOrderSym" class="tv-select po-sym-input" list="paperCoinDatalist" placeholder="BTC, ETH, SOL…" maxlength="12" value="BTC" />
+                  <datalist id="paperCoinDatalist"></datalist>
+                  <div class="po-live-pill" id="paperOrderLivePill">Canlı: —</div>
+                </div>
+                <div class="po-chips" id="paperOrderQuickCoins"></div>
+              </div>
+
+              <!-- Hedef Fiyat (Limit / Stop) -->
+              <div class="po-field hidden" id="paperTargetPriceWrap">
+                <div class="po-label-row">
+                  <label for="paperOrderTargetPrice" id="paperTargetPriceLabel">Hedef Fiyat (USD)</label>
+                  <button type="button" class="po-mini-link" id="paperFillLiveBtn">Canlı Fiyatı Yaz</button>
+                </div>
+                <input type="number" id="paperOrderTargetPrice" class="tv-select" step="any" min="0" placeholder="Örn: 82500" />
+                <div class="po-chips" id="paperPriceOffsetChips">
+                  <button type="button" class="po-chip" data-poff="-5">-%5</button>
+                  <button type="button" class="po-chip" data-poff="-2">-%2</button>
+                  <button type="button" class="po-chip" data-poff="-1">-%1</button>
+                  <button type="button" class="po-chip" data-poff="1">+%1</button>
+                  <button type="button" class="po-chip" data-poff="2">+%2</button>
+                  <button type="button" class="po-chip" data-poff="5">+%5</button>
+                </div>
+              </div>
+
+              <!-- Alım Tutarı (BUY) -->
+              <div class="po-field" id="paperBuyAmountWrap">
+                <div class="po-label-row">
+                  <label for="paperOrderAmount">Alım Tutarı (₺)</label>
+                  <span class="po-est" id="paperOrderEstQty">Tahmini: —</span>
+                </div>
+                <input type="number" id="paperOrderAmount" class="tv-select" value="15000" min="250" step="250" />
+                <div class="po-chips" id="paperCashPctChips">
+                  <button type="button" class="po-chip" data-cashpct="10">%10</button>
+                  <button type="button" class="po-chip" data-cashpct="25">%25</button>
+                  <button type="button" class="po-chip" data-cashpct="50">%50</button>
+                  <button type="button" class="po-chip" data-cashpct="100">Tümü (%100)</button>
+                </div>
+              </div>
+
+              <!-- Satış Oranı (SELL) -->
+              <div class="po-field hidden" id="paperSellPctWrap">
+                <div class="po-label-row">
+                  <label for="paperOrderSellPct">Satış Oranı (%)</label>
+                  <span class="po-est" id="paperOrderEstSell">Tahmini: —</span>
+                </div>
+                <input type="number" id="paperOrderSellPct" class="tv-select" value="100" min="5" max="100" step="5" />
+                <div class="po-chips" id="paperSellPctChips">
+                  <button type="button" class="po-chip" data-sellpct="25">%25</button>
+                  <button type="button" class="po-chip" data-sellpct="50">%50</button>
+                  <button type="button" class="po-chip" data-sellpct="75">%75</button>
+                  <button type="button" class="po-chip active" data-sellpct="100">Tümü (%100)</button>
+                </div>
+              </div>
+
+              <!-- Opsiyonel Özel Stop-Loss & Take-Profit (BUY) -->
+              <div class="po-field po-sltp-wrap" id="paperSlTpWrap">
+                <label>Özel Stop-Loss / Hedef (USD · isteğe bağlı)</label>
+                <div class="po-sltp-row">
+                  <input type="number" id="paperOrderSlPrice" class="tv-select" step="any" min="0" placeholder="Stop-Loss ($)" />
+                  <input type="number" id="paperOrderTpPrice" class="tv-select" step="any" min="0" placeholder="Take-Profit ($)" />
+                </div>
+                <div class="po-sub-note">Boş bırakırsan yukarıdaki otomatik % Stop-Loss / Take-Profit uygulanır.</div>
+              </div>
+            </div>
+
+            <div class="po-submit-row">
+              <button type="submit" class="po-submit-btn is-buy" id="paperOrderSubmitBtn">BTC — Piyasa Alımı Yap</button>
+            </div>
+          </form>
+        </div>
 
         <div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
+          <!-- Bekleyen Emirler (Açık Limit / Stop Emir Defteri) -->
+          <div id="paperOrdersSection">
+            <div class="po-sec-head">
+              <div class="side-label" style="margin-bottom:0">Bekleyen Emirler (Limit / Stop)</div>
+              <span class="po-count-badge" id="paperOrdersCount">0 açık emir</span>
+            </div>
+            <div id="paperOrdersEmpty" class="po-empty-line">Açık bekleyen emir yok. Yukarıdan <strong>Limit</strong> veya <strong>Stop</strong> seçerek otomatik emir verebilirsin.</div>
+            <div class="table-wrap hidden" id="paperOrdersTableWrap" style="max-height:240px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Coin / Tarih</th>
+                    <th>Emir</th>
+                    <th class="num">Hedef Fiyat</th>
+                    <th class="num">Canlı / Mesafe</th>
+                    <th class="num">Tutar / Oran</th>
+                    <th class="num">Stop / Hedef</th>
+                    <th class="col-action"></th>
+                  </tr>
+                </thead>
+                <tbody id="paperOrdersTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
           <div>
             <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
             <div class="table-wrap" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
@@ -948,7 +1064,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=35"></script>
-  <script src="/app.js?v=35"></script>
+  <script src="/chart_studio.js?v=36"></script>
+  <script src="/app.js?v=36"></script>
 </body>
 </html>

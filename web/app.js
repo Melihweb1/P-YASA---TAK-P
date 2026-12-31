@@ -42,6 +42,8 @@
     livePollTimer: null, countdownTimer: null, paperLiveTimer: null, paperFetchInFlight: false,
     pointerActive: false, lastPointerAt: 0,
     allFundsCache: null, allFundsCacheVer: -1, lastBgMetaAt: 0, lastBgStripAt: 0, lastBgPortfolioAt: 0,
+    paperSummary: null, paperOrderSide: "BUY", paperOrderType: "MARKET",
+    paperOrderLivePrice: null, paperOrderLiveSym: "", paperPriceTimer: null,
   };
 
   const el = {
@@ -1451,6 +1453,7 @@
 
   function renderPaperTrading(d, syncForm = true) {
     if (!d || !d.config || !d.kpis) return;
+    state.paperSummary = d;
     const cfg = d.config;
     const k = d.kpis;
     const badge = document.getElementById("paperStatusBadge");
@@ -1489,6 +1492,8 @@
       ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
     }
 
+    if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(false);
+
     function fmtQty(val) {
       if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
       const n = Number(val);
@@ -1506,6 +1511,74 @@
       });
     }
 
+    // Bekleyen Emirler (Limit / Stop)
+    const ordEl = document.getElementById("paperOrdersTbody");
+    const ordEmptyEl = document.getElementById("paperOrdersEmpty");
+    const ordWrapEl = document.getElementById("paperOrdersTableWrap");
+    const ordCntEl = document.getElementById("paperOrdersCount");
+    const openOrders = d.orders || [];
+    if (ordCntEl) ordCntEl.textContent = `${openOrders.length} açık emir`;
+    if (ordEl && !ordEl._delegated) {
+      ordEl._delegated = true;
+      ordEl.addEventListener("click", async (e) => {
+        const btn = e.target.closest(".btn-paper-cancel-order");
+        if (!btn || !ordEl.contains(btn) || btn.disabled) return;
+        const oid = btn.dataset.oid;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "…";
+        try {
+          const res = await apiFetch(`/api/paper/orders/${encodeURIComponent(oid)}`, { method: "DELETE" });
+          const jd = await res.json().catch(() => ({}));
+          showToast(jd.message || jd.error || "Emir iptal edildi.");
+          if (jd.summary) renderPaperTrading(jd.summary, false);
+        } catch {
+          showToast("Emir iptal edilemedi.");
+        } finally {
+          if (document.body.contains(btn)) {
+            btn.disabled = false;
+            btn.textContent = orig;
+          }
+        }
+      });
+    }
+    if (ordEl && ordEmptyEl && ordWrapEl) {
+      if (!openOrders.length) {
+        ordEmptyEl.classList.remove("hidden");
+        ordWrapEl.classList.add("hidden");
+        ordEl._lastHtml = "";
+      } else {
+        ordEmptyEl.classList.add("hidden");
+        ordWrapEl.classList.remove("hidden");
+        const ordHtml = openOrders.map((o) => {
+          const isBuy = o.side === "BUY";
+          const typeTr = o.order_type === "STOP" ? "STOP" : "LİMİT";
+          const dist = o.distance_pct !== null && o.distance_pct !== undefined
+            ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${o.distance_pct >= 0 ? "+" : ""}${Number(o.distance_pct).toFixed(2)}%</div>`
+            : "";
+          const amtTxt = isBuy ? fmtTry(o.amount_try) : `%${Number(o.sell_pct || 100).toFixed(0)} Sat`;
+          const slTpTxt = isBuy && (o.stop_price || o.target_tp_price)
+            ? `<span style="color:var(--red)">${o.stop_price ? fmtPrice(o.stop_price, "USD") : "Oto"}</span><div style="color:var(--green-bright);margin-top:2px">${o.target_tp_price ? fmtPrice(o.target_tp_price, "USD") : "Oto"}</div>`
+            : `<span style="color:var(--text-dim)">Otomatik</span>`;
+          return `<tr>
+            <td><strong>${esc(o.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(o.created_at)}</div></td>
+            <td><span class="po-order-tag ${isBuy ? "buy" : "sell"}">${typeTr} ${isBuy ? "AL" : "SAT"}</span></td>
+            <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(o.target_price, "USD")}</td>
+            <td class="num mono">${o.live_price ? fmtPrice(o.live_price, "USD") : "—"}${dist}</td>
+            <td class="num mono">${amtTxt}</td>
+            <td class="num mono" style="font-size:11px">${slTpTxt}</td>
+            <td class="col-action" style="white-space:nowrap">
+              <button type="button" class="ghost-btn danger btn-paper-cancel-order" data-oid="${esc(o.id)}" style="padding:4px 9px;font-size:11px">İptal</button>
+            </td>
+          </tr>`;
+        }).join("");
+        if (ordEl._lastHtml !== ordHtml) {
+          ordEl.innerHTML = ordHtml;
+          ordEl._lastHtml = ordHtml;
+        }
+      }
+    }
+
     const posEl = document.getElementById("paperPositionsTbody");
     if (posEl && !posEl._delegated) {
       posEl._delegated = true;
@@ -1513,6 +1586,13 @@
         const chartBtn = e.target.closest(".btn-paper-chart");
         if (chartBtn && posEl.contains(chartBtn)) {
           switchView("studio", chartBtn.dataset.pcsym);
+          return;
+        }
+        const orderPosBtn = e.target.closest(".btn-paper-order-pos");
+        if (orderPosBtn && posEl.contains(orderPosBtn)) {
+          if (typeof prefillPaperOrder === "function") {
+            prefillPaperOrder(orderPosBtn.dataset.posym, "SELL", "LIMIT");
+          }
           return;
         }
         const closeBtn = e.target.closest(".btn-paper-close");
@@ -1539,9 +1619,9 @@
     }
 
     const positions = d.positions || [];
-    const symKey = positions.map((p) => `${p.symbol}:${p.opened_at}`).join("|");
+    const symKey = positions.map((p) => `${p.symbol}:${p.opened_at}:${Number(p.quantity).toFixed(6)}`).join("|");
     if (!positions.length) {
-      const emptyPosHtml = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
+      const emptyPosHtml = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Yukarıdaki Emir Panelinden alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
       if (posEl._lastSyms !== "__empty__") {
         posEl.innerHTML = emptyPosHtml;
         posEl._lastSyms = "__empty__";
@@ -1605,6 +1685,7 @@
         <td class="num mono pp-pnl ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
+          <button type="button" class="ghost-btn btn-paper-order-pos" data-posym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Bu coin için Limit/Stop satış emri ver">Emir</button>
           <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Sat</button>
         </td>
       </tr>`;
@@ -2125,25 +2206,370 @@
     }
   });
 
-  const paperBuyForm = document.getElementById("paperBuyForm");
-  if (paperBuyForm) paperBuyForm.addEventListener("submit", async (e) => {
+  const POPULAR_PAPER_COINS = ["BTC", "ETH", "SOL", "BNB", "AVAX", "XRP", "LINK", "DOGE"];
+  const PAPER_ORDER_HINTS = {
+    "BUY:MARKET": "Güncel canlı fiyattan hemen alım yapar (açık pozisyon varsa ortalamaya ekler).",
+    "BUY:LIMIT": "Fiyat belirttiğin hedefe veya altına düşünce otomatik alım yapar (uygulama kapalı olsa bile).",
+    "BUY:STOP": "Fiyat belirttiğin kırılım seviyesine veya üstüne çıkınca otomatik alım yapar.",
+    "SELL:MARKET": "Açık pozisyonunun seçtiğin yüzdesini güncel canlı fiyattan hemen satar.",
+    "SELL:LIMIT": "Fiyat hedeflediğin kâr seviyesine veya üstüne çıkınca otomatik satar.",
+    "SELL:STOP": "Fiyat belirttiğin zarar kes seviyesine veya altına düşünce otomatik satar.",
+  };
+
+  function _getKnownCoinPrice(sym) {
+    const s = (sym || "").toUpperCase().trim();
+    if (!s) return null;
+    if (state.paperOrderLiveSym === s && state.paperOrderLivePrice > 0) return state.paperOrderLivePrice;
+    const pos = (state.paperSummary?.positions || []).find((p) => String(p.symbol).toUpperCase() === s);
+    if (pos && Number(pos.live_price) > 0) return Number(pos.live_price);
+    const ord = (state.paperSummary?.orders || []).find((o) => String(o.symbol).toUpperCase() === s);
+    if (ord && Number(ord.live_price) > 0) return Number(ord.live_price);
+    const asset = (state.allAssets || []).find((a) => String(a.symbol).toUpperCase() === s || String(a.symbol).toUpperCase() === `${s}-USD`);
+    if (asset && Number(asset.price) > 0) return Number(asset.price);
+    return null;
+  }
+
+  function _populatePaperCoinDatalist() {
+    const dl = document.getElementById("paperCoinDatalist");
+    if (!dl || dl._populated && (state.allAssets || []).length === 0) return;
+    const coins = new Set(POPULAR_PAPER_COINS);
+    (state.allAssets || []).forEach((a) => {
+      if (a.category === "coin" && a.symbol) coins.add(String(a.symbol).toUpperCase().replace(/-USD$/, ""));
+    });
+    (state.paperSummary?.positions || []).forEach((p) => coins.add(String(p.symbol).toUpperCase()));
+    const html = Array.from(coins).sort().map((c) => `<option value="${esc(c)}"></option>`).join("");
+    if (dl._lastHtml !== html) {
+      dl.innerHTML = html;
+      dl._lastHtml = html;
+      dl._populated = true;
+    }
+  }
+
+  function _schedulePaperPriceLookup(sym) {
+    clearTimeout(state.paperPriceTimer);
+    const s = (sym || "").toUpperCase().trim();
+    if (!s || s.length < 2) return;
+    state.paperPriceTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/paper/price?symbol=${encodeURIComponent(s)}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const d = await res.json();
+        const curInput = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
+        if (curInput !== s) return;
+        if (d.price_usd && Number(d.price_usd) > 0) {
+          state.paperOrderLiveSym = s;
+          state.paperOrderLivePrice = Number(d.price_usd);
+          updatePaperOrderTicketUI(false);
+        }
+      } catch {}
+    }, 280);
+  }
+
+  function _formatTargetStep(val) {
+    if (!Number.isFinite(val) || val <= 0) return "";
+    if (val >= 1000) return val.toFixed(2);
+    if (val >= 1) return val.toFixed(4);
+    return val.toFixed(6);
+  }
+
+  function updatePaperOrderTicketUI(fetchPriceIfMissing = false) {
+    const symInput = document.getElementById("paperOrderSym");
+    if (!symInput) return;
+    _populatePaperCoinDatalist();
+
+    const side = state.paperOrderSide || "BUY";
+    const otype = state.paperOrderType || "MARKET";
+    const sym = (symInput.value || "").trim().toUpperCase();
+    const isBuy = side === "BUY";
+    const isPending = otype !== "MARKET";
+
+    document.querySelectorAll(".po-side-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.side === side);
+    });
+    document.querySelectorAll(".po-type-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.otype === otype);
+    });
+
+    const hintEl = document.getElementById("paperOrderHint");
+    if (hintEl) hintEl.textContent = PAPER_ORDER_HINTS[`${side}:${otype}`] || "";
+
+    const targetWrap = document.getElementById("paperTargetPriceWrap");
+    const targetLbl = document.getElementById("paperTargetPriceLabel");
+    const buyWrap = document.getElementById("paperBuyAmountWrap");
+    const sellWrap = document.getElementById("paperSellPctWrap");
+    const sltpWrap = document.getElementById("paperSlTpWrap");
+    if (targetWrap) targetWrap.classList.toggle("hidden", !isPending);
+    if (buyWrap) buyWrap.classList.toggle("hidden", !isBuy);
+    if (sellWrap) sellWrap.classList.toggle("hidden", isBuy);
+    if (sltpWrap) sltpWrap.classList.toggle("hidden", !isBuy);
+    if (targetLbl) {
+      targetLbl.textContent = otype === "STOP"
+        ? (isBuy ? "Stop (Kırılım) Alım Fiyatı (USD)" : "Stop (Zarar Kes) Satış Fiyatı (USD)")
+        : (isBuy ? "Limit Alım Fiyatı (USD)" : "Limit Satış / Kâr Al Fiyatı (USD)");
+    }
+
+    const summary = state.paperSummary;
+    const cashTry = Number(summary?.kpis?.cash || 0);
+    const usdTry = Number(summary?.usd_try || 0);
+    const positions = summary?.positions || [];
+    const heldPos = positions.find((p) => String(p.symbol).toUpperCase() === sym);
+
+    const availEl = document.getElementById("paperOrderAvail");
+    if (availEl) {
+      if (isBuy) {
+        availEl.textContent = summary ? `Kullanılabilir Nakit: ${fmtTry(cashTry)}` : "Kullanılabilir Nakit: —";
+      } else if (heldPos) {
+        availEl.textContent = `Açık ${sym}: ${Number(heldPos.quantity).toFixed(heldPos.quantity < 1 ? 5 : 3)} (${fmtTry(heldPos.market_value)})`;
+      } else {
+        availEl.textContent = positions.length ? `${positions.length} açık pozisyonun var` : "Açık pozisyon yok";
+      }
+    }
+
+    // Hızlı coin butonları (AL: popüler coinler, SAT: açık pozisyonlar)
+    const quickWrap = document.getElementById("paperOrderQuickCoins");
+    if (quickWrap) {
+      let chipsHtml = "";
+      if (isBuy) {
+        chipsHtml = POPULAR_PAPER_COINS.map((c) => `<button type="button" class="po-chip${c === sym ? " active" : ""}" data-qsym="${c}">${c}</button>`).join("");
+      } else if (positions.length) {
+        chipsHtml = positions.map((p) => {
+          const ps = String(p.symbol).toUpperCase();
+          const pctTxt = Number.isFinite(Number(p.unrealized_pct)) ? ` ${p.unrealized_pct >= 0 ? "+" : ""}${Number(p.unrealized_pct).toFixed(1)}%` : "";
+          return `<button type="button" class="po-chip${ps === sym ? " active" : ""}" data-qsym="${esc(ps)}">${esc(ps)}${pctTxt}</button>`;
+        }).join("");
+      } else {
+        chipsHtml = `<span class="po-sub-note">Satış için önce bir coin almalısın.</span>`;
+      }
+      if (quickWrap._lastHtml !== chipsHtml) {
+        quickWrap.innerHTML = chipsHtml;
+        quickWrap._lastHtml = chipsHtml;
+      }
+    }
+
+    const livePrice = _getKnownCoinPrice(sym);
+    if (fetchPriceIfMissing && sym) _schedulePaperPriceLookup(sym);
+
+    const livePill = document.getElementById("paperOrderLivePill");
+    if (livePill) {
+      if (livePrice && livePrice > 0) {
+        const tryTxt = usdTry > 0 ? ` · ${fmtTry(livePrice * usdTry)}` : "";
+        livePill.textContent = `${fmtPrice(livePrice, "USD")}${tryTxt}`;
+      } else {
+        livePill.textContent = sym ? "Fiyat çekiliyor…" : "Canlı: —";
+      }
+    }
+
+    // Tahmini adet / satış tutarı hesapla
+    const refPrice = (isPending && Number(document.getElementById("paperOrderTargetPrice")?.value) > 0)
+      ? Number(document.getElementById("paperOrderTargetPrice").value)
+      : livePrice;
+
+    if (isBuy) {
+      const estEl = document.getElementById("paperOrderEstQty");
+      const amt = Number(document.getElementById("paperOrderAmount")?.value || 0);
+      if (estEl) {
+        if (amt > 0 && refPrice > 0 && usdTry > 0) {
+          const estQty = amt / (refPrice * usdTry);
+          const dec = estQty < 1 ? 6 : estQty < 100 ? 4 : 2;
+          estEl.textContent = `≈ ${estQty.toLocaleString("tr-TR", { maximumFractionDigits: dec })} ${sym || ""}`;
+        } else {
+          estEl.textContent = "Tahmini: —";
+        }
+      }
+    } else {
+      const estSellEl = document.getElementById("paperOrderEstSell");
+      const spct = Math.max(5, Math.min(100, Number(document.getElementById("paperOrderSellPct")?.value || 100)));
+      if (estSellEl) {
+        if (heldPos && refPrice > 0 && usdTry > 0) {
+          const qtyToSell = Number(heldPos.quantity) * (spct / 100);
+          const estTry = qtyToSell * refPrice * usdTry;
+          estSellEl.textContent = `≈ ${fmtTry(estTry)}`;
+        } else if (!heldPos && sym) {
+          estSellEl.textContent = `${sym} pozisyonu yok`;
+        } else {
+          estSellEl.textContent = "Tahmini: —";
+        }
+      }
+      document.querySelectorAll("#paperSellPctChips .po-chip").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.sellpct) === Math.round(spct));
+      });
+    }
+
+    const submitBtn = document.getElementById("paperOrderSubmitBtn");
+    if (submitBtn && !submitBtn.disabled) {
+      submitBtn.className = `po-submit-btn ${isBuy ? "is-buy" : "is-sell"}`;
+      const sLbl = sym || "COİN";
+      const actMap = {
+        "BUY:MARKET": `${sLbl} — Piyasa Alımı Yap`,
+        "BUY:LIMIT": `${sLbl} — Limit Alım Emri Ver`,
+        "BUY:STOP": `${sLbl} — Stop Alım Emri Ver`,
+        "SELL:MARKET": `${sLbl} — Piyasa Satışı Yap`,
+        "SELL:LIMIT": `${sLbl} — Limit Satış Emri Ver`,
+        "SELL:STOP": `${sLbl} — Stop Satış Emri Ver`,
+      };
+      submitBtn.textContent = actMap[`${side}:${otype}`] || "Emri Gönder";
+    }
+  }
+
+  function prefillPaperOrder(symbol, side = "SELL", orderType = "LIMIT") {
+    const sym = (symbol || "").toUpperCase().trim();
+    state.paperOrderSide = side;
+    state.paperOrderType = orderType;
+    const symInput = document.getElementById("paperOrderSym");
+    if (symInput && sym) symInput.value = sym;
+    const live = _getKnownCoinPrice(sym);
+    const tpInput = document.getElementById("paperOrderTargetPrice");
+    if (tpInput && live > 0 && orderType !== "MARKET") {
+      const mult = (side === "SELL" && orderType === "LIMIT") ? 1.05
+        : (side === "SELL" && orderType === "STOP") ? 0.96
+        : (side === "BUY" && orderType === "LIMIT") ? 0.97 : 1.03;
+      tpInput.value = _formatTargetStep(live * mult);
+    }
+    updatePaperOrderTicketUI(true);
+    const card = document.getElementById("paperOrderCard");
+    if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  // Manuel Emir Paneli etkileşimleri
+  const paperOrderCard = document.getElementById("paperOrderCard");
+  if (paperOrderCard) {
+    paperOrderCard.addEventListener("click", (e) => {
+      const sideBtn = e.target.closest(".po-side-btn");
+      if (sideBtn) {
+        state.paperOrderSide = sideBtn.dataset.side || "BUY";
+        // SAT seçilince mevcut coin elde yoksa ilk açık pozisyonu otomatik seç
+        if (state.paperOrderSide === "SELL") {
+          const symEl = document.getElementById("paperOrderSym");
+          const positions = state.paperSummary?.positions || [];
+          const cur = (symEl?.value || "").trim().toUpperCase();
+          if (symEl && positions.length && !positions.some((p) => String(p.symbol).toUpperCase() === cur)) {
+            symEl.value = String(positions[0].symbol).toUpperCase();
+          }
+        }
+        updatePaperOrderTicketUI(true);
+        return;
+      }
+      const typeBtn = e.target.closest(".po-type-btn");
+      if (typeBtn) {
+        state.paperOrderType = typeBtn.dataset.otype || "MARKET";
+        const tpEl = document.getElementById("paperOrderTargetPrice");
+        const sym = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
+        const live = _getKnownCoinPrice(sym);
+        if (tpEl && state.paperOrderType !== "MARKET" && !tpEl.value && live > 0) {
+          const mult = (state.paperOrderSide === "BUY" && state.paperOrderType === "LIMIT") ? 0.98
+            : (state.paperOrderSide === "BUY" && state.paperOrderType === "STOP") ? 1.02
+            : (state.paperOrderSide === "SELL" && state.paperOrderType === "LIMIT") ? 1.04 : 0.97;
+          tpEl.value = _formatTargetStep(live * mult);
+        }
+        updatePaperOrderTicketUI(true);
+        return;
+      }
+      const qSymBtn = e.target.closest("[data-qsym]");
+      if (qSymBtn) {
+        const symEl = document.getElementById("paperOrderSym");
+        if (symEl) symEl.value = qSymBtn.dataset.qsym;
+        const tpEl = document.getElementById("paperOrderTargetPrice");
+        if (tpEl) tpEl.value = "";
+        updatePaperOrderTicketUI(true);
+        return;
+      }
+      const pOffBtn = e.target.closest("[data-poff]");
+      if (pOffBtn) {
+        const sym = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
+        const live = _getKnownCoinPrice(sym);
+        const tpEl = document.getElementById("paperOrderTargetPrice");
+        if (live > 0 && tpEl) {
+          const off = Number(pOffBtn.dataset.poff || 0);
+          tpEl.value = _formatTargetStep(live * (1 + off / 100));
+          updatePaperOrderTicketUI(false);
+        } else {
+          showToast("Önce geçerli bir coin seçin.");
+        }
+        return;
+      }
+      const cashPctBtn = e.target.closest("[data-cashpct]");
+      if (cashPctBtn) {
+        const cash = Number(state.paperSummary?.kpis?.cash || 0);
+        const pct = Number(cashPctBtn.dataset.cashpct || 0);
+        const amtEl = document.getElementById("paperOrderAmount");
+        if (amtEl && cash > 0) {
+          const raw = pct >= 100 ? Math.floor(cash) : Math.max(250, Math.round((cash * pct / 100) / 50) * 50);
+          amtEl.value = Math.min(Math.floor(cash), raw);
+          updatePaperOrderTicketUI(false);
+        }
+        return;
+      }
+      const sellPctBtn = e.target.closest("[data-sellpct]");
+      if (sellPctBtn) {
+        const spEl = document.getElementById("paperOrderSellPct");
+        if (spEl) spEl.value = Number(sellPctBtn.dataset.sellpct || 100);
+        updatePaperOrderTicketUI(false);
+        return;
+      }
+      if (e.target.closest("#paperFillLiveBtn")) {
+        const sym = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
+        const live = _getKnownCoinPrice(sym);
+        const tpEl = document.getElementById("paperOrderTargetPrice");
+        if (live > 0 && tpEl) {
+          tpEl.value = _formatTargetStep(live);
+          updatePaperOrderTicketUI(false);
+        }
+      }
+    });
+
+    ["paperOrderSym", "paperOrderTargetPrice", "paperOrderAmount", "paperOrderSellPct"].forEach((id) => {
+      const inp = document.getElementById(id);
+      if (inp) inp.addEventListener("input", () => updatePaperOrderTicketUI(id === "paperOrderSym"));
+    });
+  }
+
+  const paperOrderForm = document.getElementById("paperOrderForm");
+  if (paperOrderForm) paperOrderForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const sym = (document.getElementById("paperBuySym")?.value || "").trim().toUpperCase();
-    const amt = Number(document.getElementById("paperBuyAmt")?.value || 15000);
+    const sym = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
+    const side = state.paperOrderSide || "BUY";
+    const otype = state.paperOrderType || "MARKET";
+    const amt = Number(document.getElementById("paperOrderAmount")?.value || 0);
+    const tprice = document.getElementById("paperOrderTargetPrice")?.value;
+    const sellPct = Number(document.getElementById("paperOrderSellPct")?.value || 100);
+    const slPrice = document.getElementById("paperOrderSlPrice")?.value;
+    const tpPrice = document.getElementById("paperOrderTpPrice")?.value;
+
     if (!sym) { showToast("Bir coin sembolü gir (örn: BTC, ETH)."); return; }
-    const btn = paperBuyForm.querySelector('button[type="submit"]');
-    const origTxt = btn ? btn.textContent : "";
-    if (btn) { btn.disabled = true; btn.textContent = "Alınıyor…"; }
+    if (side === "BUY" && amt < 250) { showToast("Minimum alım tutarı 250 ₺ olmalıdır."); return; }
+    if (otype !== "MARKET" && (!tprice || Number(tprice) <= 0)) { showToast("Bekleyen emir için hedef fiyat ($) gir."); return; }
+
+    const btn = document.getElementById("paperOrderSubmitBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "Emir işleniyor…"; }
     try {
-      const res = await apiFetch("/api/paper/buy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: sym, amount_try: amt }) });
+      const payload = {
+        symbol: sym,
+        side,
+        order_type: otype,
+        amount_try: side === "BUY" ? amt : null,
+        target_price: otype !== "MARKET" ? Number(tprice) : null,
+        sell_pct: side === "SELL" ? sellPct : 100,
+        stop_price: side === "BUY" && slPrice ? Number(slPrice) : null,
+        target_tp_price: side === "BUY" && tpPrice ? Number(tpPrice) : null,
+      };
+      const res = await apiFetch("/api/paper/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const jd = await res.json().catch(() => ({}));
-      showToast(jd.message || jd.error || "İşlem başarısız.");
-      if (jd.summary) renderPaperTrading(jd.summary);
-      if (res.ok && document.getElementById("paperBuySym")) document.getElementById("paperBuySym").value = "";
+      showToast(jd.message || jd.error || "İşlem tamamlandı.");
+      if (jd.summary) renderPaperTrading(jd.summary, false);
+      if (res.ok) {
+        if (document.getElementById("paperOrderTargetPrice")) document.getElementById("paperOrderTargetPrice").value = "";
+        if (document.getElementById("paperOrderSlPrice")) document.getElementById("paperOrderSlPrice").value = "";
+        if (document.getElementById("paperOrderTpPrice")) document.getElementById("paperOrderTpPrice").value = "";
+      }
     } catch {
       showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+      if (btn) btn.disabled = false;
+      updatePaperOrderTicketUI(false);
     }
   });
   if (el.addUserForm) el.addUserForm.addEventListener("submit", async (e) => {

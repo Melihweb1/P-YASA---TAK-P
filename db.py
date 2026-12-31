@@ -341,6 +341,24 @@ def init_db() -> None:
                 reason TEXT,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS paper_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                side TEXT NOT NULL,
+                order_type TEXT NOT NULL,
+                target_price REAL NOT NULL,
+                amount_try REAL,
+                sell_pct REAL NOT NULL DEFAULT 100,
+                stop_price REAL,
+                target_tp_price REAL,
+                note TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'OPEN',
+                filled_price REAL,
+                filled_at TEXT,
+                created_at TEXT NOT NULL
+            );
             """
         )
         # Eski auth_users tablosunda 2FA ve role sütunları yoksa ekle

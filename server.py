@@ -70,10 +70,15 @@ from fetcher import run_crypto_fast, run_fetch
 from funds import FUND_CATEGORIES, fetch_fund_live, refresh_curated_funds, sync_all_tefas_funds
 from news import get_news_payload
 from paper_trader import (
+    _get_live_coin_price,
+    _get_usd_try,
+    cancel_paper_order,
+    check_paper_orders_for_all_users,
     get_paper_chart_markers,
     get_paper_summary,
     manual_paper_buy,
     manual_paper_sell,
+    place_paper_order,
     reset_paper_account,
     run_paper_cycle,
     run_paper_cycles_for_enabled_users,
@@ -324,11 +329,12 @@ def run_analysis_async() -> bool:
 
 
 _LAST_PAPER_CRYPTO_CHECK = 0.0
+_LAST_PAPER_ORDER_CHECK = 0.0
 _CRYPTO_THREAD_STARTED = False
 
 
 def run_crypto_refresh_sync() -> None:
-    global _LAST_PAPER_CRYPTO_CHECK
+    global _LAST_PAPER_CRYPTO_CHECK, _LAST_PAPER_ORDER_CHECK
     if not CRYPTO_LOCK.acquire(blocking=False):
         return
     with STATE_LOCK:
@@ -338,6 +344,12 @@ def run_crypto_refresh_sync() -> None:
         updated = res.get("updated", 0)
         fired = check_alarms() if updated > 0 else []
         now = time.time()
+        if updated > 0 and (now - _LAST_PAPER_ORDER_CHECK) >= 8.0:
+            _LAST_PAPER_ORDER_CHECK = now
+            try:
+                check_paper_orders_for_all_users()
+            except Exception:
+                pass
         if updated > 0 and (now - _LAST_PAPER_CRYPTO_CHECK) >= 15.0:
             _LAST_PAPER_CRYPTO_CHECK = now
             try:
@@ -913,6 +925,21 @@ class AppHandler(BaseHTTPRequestHandler):
             send_json(self, get_paper_chart_markers(owner=sess["username"], symbol=sym))
             return
 
+        if path == "/api/paper/price":
+            sym = (qs.get("symbol", [""])[0] or "").upper().strip()
+            if not sym:
+                send_json(self, {"error": "Sembol gerekli"}, status=400)
+                return
+            price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
+            usd_try = _get_usd_try()
+            send_json(self, {
+                "symbol": sym,
+                "price_usd": price_usd,
+                "usd_try": round(usd_try, 4),
+                "price_try": round(price_usd * usd_try, 4) if price_usd else None,
+            })
+            return
+
         if path == "/api/news":
             cat = qs.get("category", ["all"])[0]
             force = qs.get("force", ["0"])[0] == "1"
@@ -1270,12 +1297,34 @@ class AppHandler(BaseHTTPRequestHandler):
                 send_json(self, {"error": str(exc)}, status=400)
             return
 
+        if parsed.path == "/api/paper/order":
+            try:
+                body = read_json_body(self)
+                ok, msg = place_paper_order(
+                    owner=sess["username"],
+                    symbol=str(body.get("symbol", "")),
+                    side=str(body.get("side", "BUY")),
+                    order_type=str(body.get("order_type", "MARKET")),
+                    amount_try=body.get("amount_try", body.get("amount_usd")),
+                    target_price=body.get("target_price"),
+                    sell_pct=float(body.get("sell_pct", 100.0) or 100.0),
+                    stop_price=body.get("stop_price"),
+                    target_tp_price=body.get("target_tp_price"),
+                    note=str(body.get("note", "")),
+                )
+                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
         if parsed.path == "/api/paper/buy":
             try:
                 body = read_json_body(self)
                 sym = str(body.get("symbol", "")).strip().upper()
                 amt = float(body.get("amount_try", body.get("amount_usd", 0)))
-                ok, msg = manual_paper_buy(sess["username"], sym, amt)
+                sp = float(body["stop_price"]) if body.get("stop_price") not in (None, "") else None
+                tp = float(body["target_price"]) if body.get("target_price") not in (None, "") else None
+                ok, msg = manual_paper_buy(sess["username"], sym, amt, stop_price=sp, target_price=tp)
                 send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1285,7 +1334,8 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 body = read_json_body(self)
                 sym = str(body.get("symbol", "")).strip().upper()
-                ok, msg = manual_paper_sell(sess["username"], sym)
+                pct = float(body.get("sell_pct", 100.0) or 100.0)
+                ok, msg = manual_paper_sell(sess["username"], sym, sell_pct=pct)
                 send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1327,6 +1377,15 @@ class AppHandler(BaseHTTPRequestHandler):
                 pid = int(parsed.path[len("/api/portfolio/"):])
                 ok = delete_position(pid, owner=sess["username"])
                 send_json(self, {"ok": ok})
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path.startswith("/api/paper/orders/"):
+            try:
+                oid = int(parsed.path[len("/api/paper/orders/"):])
+                ok, msg = cancel_paper_order(sess["username"], oid)
+                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
