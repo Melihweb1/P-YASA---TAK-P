@@ -28,7 +28,7 @@ from db import (
     upsert_analysis,
     upsert_ohlc_rows,
 )
-from fetcher import DEFAULT_HEADERS, TROY_OUNCE_GRAMS, log_line
+from fetcher import DEFAULT_HEADERS, TROY_OUNCE_GRAMS, binance_get_json, log_line
 
 
 def _http_json(url: str, timeout: int = 12):
@@ -90,8 +90,7 @@ def fetch_yahoo_ohlc(source_symbol: str, range_str: str = "3mo") -> list[dict]:
 def fetch_binance_ohlc(pair: str, limit: int = 90) -> list[dict]:
     lim = max(10, min(500, int(limit)))
     try:
-        url = f"https://api.binance.com/api/v3/klines?symbol={pair}&interval=1d&limit={lim}"
-        rows = _http_json(url, timeout=12)
+        rows = binance_get_json(f"/api/v3/klines?symbol={pair}&interval=1d&limit={lim}", timeout=12)
         out = []
         for row in rows:
             ts_ms = int(row[0])

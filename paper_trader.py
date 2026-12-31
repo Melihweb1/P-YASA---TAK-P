@@ -7,7 +7,8 @@ indikatör + destek/direnç seviyeleriyle gerçek grafikte AL/SAT işaretçili s
 """
 from datetime import datetime, timezone
 
-from db import get_conn, get_latest_coin_scan, get_latest_price_value
+from db import get_conn, get_latest_coin_scan, get_latest_price_value, get_latest_prices_map
+from fetcher import _get_cached_usd_try, get_live_crypto_price, get_live_crypto_prices
 
 DEFAULT_CONFIG = {
     "enabled": False,
@@ -30,8 +31,35 @@ def _now_iso() -> str:
 
 
 def _get_usd_try() -> float:
-    val = get_latest_price_value("USD/TRY")
+    val = _get_cached_usd_try(max_age_sec=60.0)
+    if not val or float(val) <= 0:
+        val = get_latest_price_value("USD/TRY")
     return float(val) if val and float(val) > 0 else 50.0
+
+
+def _get_live_coin_price(symbol: str, max_age_sec: float = 3.0) -> float | None:
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        return None
+    live = get_live_crypto_price(sym, max_age_sec=max_age_sec)
+    if live and live > 0:
+        return float(live)
+    db_val = get_latest_price_value(sym)
+    return float(db_val) if db_val and float(db_val) > 0 else None
+
+
+def _get_live_coin_prices(symbols: list[str], max_age_sec: float = 3.0) -> tuple[dict[str, float], str | None, str | None]:
+    clean = sorted({(s or "").upper().strip() for s in symbols if s and s.strip()})
+    if not clean:
+        return {}, None, None
+    prices, updated_at, source = get_live_crypto_prices(clean, max_age_sec=max_age_sec)
+    missing = [s for s in clean if s not in prices or not prices[s]]
+    if missing:
+        db_map = get_latest_prices_map(missing)
+        for s, val in db_map.items():
+            if val and val > 0:
+                prices[s] = float(val)
+    return prices, updated_at, source
 
 
 def ensure_paper_account(owner: str) -> dict:
@@ -245,7 +273,7 @@ def _execute_sell(conn, acc: dict, pos_row, price_usd: float, reason: str) -> fl
 def manual_paper_buy(owner: str, symbol: str, amount_try: float) -> tuple[bool, str]:
     acc = ensure_paper_account(owner)
     sym = (symbol or "").upper().strip()
-    price_usd = get_latest_price_value(sym)
+    price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
     if not price_usd or price_usd <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
     if amount_try <= 0:
@@ -274,7 +302,7 @@ def manual_paper_buy(owner: str, symbol: str, amount_try: float) -> tuple[bool, 
 def manual_paper_sell(owner: str, symbol: str) -> tuple[bool, str]:
     acc = ensure_paper_account(owner)
     sym = (symbol or "").upper().strip()
-    price_usd = get_latest_price_value(sym)
+    price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
     if not price_usd or price_usd <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
     with get_conn() as conn:
@@ -308,6 +336,10 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
 
     with get_conn() as conn:
         positions = conn.execute("SELECT * FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchall()
+        need_syms = [pos["symbol"] for pos in positions] + [
+            x["symbol"] for x in scan_all if x.get("action") == "buy"
+        ]
+        live_map, _, _ = _get_live_coin_prices(need_syms, max_age_sec=3.0)
         be_pct = float(acc.get("breakeven_trigger_pct") or 0.0)
         tr_pct = float(acc.get("trailing_stop_pct") or 0.0)
         comm_rate = float(acc.get("commission_pct") or 0.1) / 100.0
@@ -315,7 +347,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
 
         for pos in positions:
             sym = pos["symbol"]
-            price_usd = get_latest_price_value(sym)
+            price_usd = live_map.get(sym.upper()) or _get_live_coin_price(sym, max_age_sec=3.0)
             if not price_usd or price_usd <= 0:
                 continue
             price_usd = float(price_usd)
@@ -395,7 +427,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 if float(acc["cash"]) < 250.0:
                     break
                 sym = cand["symbol"]
-                price_usd = get_latest_price_value(sym)
+                price_usd = live_map.get(sym.upper()) or _get_live_coin_price(sym, max_age_sec=3.0)
                 if not price_usd or price_usd <= 0:
                     continue
                 ok = _execute_buy(
@@ -462,7 +494,7 @@ def get_paper_chart_markers(owner: str, symbol: str) -> dict:
 
     pos_out = None
     if pos:
-        live_usd = float(get_latest_price_value(sym) or pos["entry_price"])
+        live_usd = float(_get_live_coin_price(sym, max_age_sec=3.0) or pos["entry_price"])
         mkt_try = float(pos["quantity"]) * (live_usd * usd_try)
         unrl_try = mkt_try - float(pos["cost_usd"])
         unrl_pct = (unrl_try / float(pos["cost_usd"]) * 100.0) if float(pos["cost_usd"]) > 0 else 0.0
@@ -524,12 +556,16 @@ def get_paper_summary(owner: str) -> dict:
             (acc["owner"],),
         ).fetchone()
 
+    pos_syms = [str(r["symbol"]).upper().strip() for r in pos_rows]
+    live_prices, live_updated_at, price_source = _get_live_coin_prices(pos_syms, max_age_sec=3.0)
+
     positions = []
     pos_value_try = 0.0
     unrealized_try = 0.0
     for r in pos_rows:
         p = dict(r)
-        live_usd = float(get_latest_price_value(p["symbol"]) or p["entry_price"])
+        sym_u = str(p["symbol"]).upper().strip()
+        live_usd = float(live_prices.get(sym_u) or p["entry_price"])
         mkt_val_try = float(p["quantity"]) * (live_usd * usd_try)
         cost_try = float(p["cost_usd"])
         unrl_try = mkt_val_try - cost_try
@@ -554,6 +590,8 @@ def get_paper_summary(owner: str) -> dict:
     return {
         "currency": "TRY",
         "usd_try": round(usd_try, 4),
+        "live_updated_at": live_updated_at,
+        "price_source": price_source or "Binance",
         "config": acc,
         "kpis": {
             "total_equity": round(total_equity_try, 2),

@@ -10,6 +10,7 @@ import csv
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -26,6 +27,7 @@ from db import (
     query_assets,
     sync_catalog,
     update_live_price,
+    update_live_prices_bulk,
     upsert_price,
 )
 
@@ -39,6 +41,26 @@ DEFAULT_HEADERS = {
     ),
     "Accept": "application/json,text/plain,*/*",
 }
+
+# data-api.binance.vision global olarak coğrafi engelsizdir (Railway/Render ABD sunucularında HTTP 451 vermez)
+BINANCE_API_BASES = (
+    "https://data-api.binance.vision",
+    "https://api.binance.com",
+    "https://api1.binance.com",
+    "https://api2.binance.com",
+    "https://api3.binance.com",
+    "https://api4.binance.com",
+)
+_PREFERRED_BINANCE_BASE = BINANCE_API_BASES[0]
+_BINANCE_BASE_LOCK = threading.Lock()
+
+_LIVE_CRYPTO_LOCK = threading.Lock()
+_LIVE_CRYPTO_FETCH_LOCK = threading.Lock()
+_LIVE_CRYPTO_CACHE: dict[str, dict] = {}
+_LIVE_CRYPTO_TS: float = 0.0
+_LIVE_CRYPTO_AT: str | None = None
+_LIVE_CRYPTO_SOURCE: str | None = None
+_COINGECKO_LAST_TS: float = 0.0
 
 COINGECKO_IDS = {
     "BTC": "bitcoin",
@@ -89,6 +111,34 @@ def http_get_json(url: str, timeout: int = 12):
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
         return json.loads(raw)
+
+
+def binance_get_json(path_and_query: str, timeout: int = 10):
+    """Binance public market data endpointlerini sırayla dener (data-api.binance.vision öncelikli)."""
+    global _PREFERRED_BINANCE_BASE
+    with _BINANCE_BASE_LOCK:
+        pref = _PREFERRED_BINANCE_BASE
+    ordered = [pref] + [b for b in BINANCE_API_BASES if b != pref]
+    last_err = None
+    for base in ordered:
+        url = f"{base}{path_and_query}"
+        try:
+            data = http_get_json(url, timeout=timeout)
+            with _BINANCE_BASE_LOCK:
+                _PREFERRED_BINANCE_BASE = base
+            return data
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            # HTTP 400 (geçersiz sembol vb.) farklı hostta da aynı olur, hemen yükselt
+            if exc.code == 400:
+                raise
+            continue
+        except Exception as exc:
+            last_err = exc
+            continue
+    if last_err:
+        raise last_err
+    raise RuntimeError("Binance API erişilemedi")
 
 
 def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
@@ -171,8 +221,7 @@ def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
 
 def fetch_binance_klines(pair: str) -> list[dict]:
     try:
-        url = f"https://api.binance.com/api/v3/klines?symbol={pair}&interval=1d&limit=21"
-        rows = http_get_json(url, timeout=8)
+        rows = binance_get_json(f"/api/v3/klines?symbol={pair}&interval=1d&limit=21", timeout=8)
         out = []
         for row in rows:
             ts_ms = int(row[0])
@@ -184,36 +233,115 @@ def fetch_binance_klines(pair: str) -> list[dict]:
         return []
 
 
-def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list[str]]:
-    """Binance'ten toplu kripto verisi çeker; hata olursa CoinGecko'ya düşer."""
+def _parse_binance_ticker_rows(rows: list, pairs: dict[str, str], results: dict[str, dict]) -> None:
+    for item in rows:
+        pair = item.get("symbol")
+        sym = pairs.get(pair)
+        if not sym:
+            continue
+        raw_p = item.get("lastPrice") or item.get("price")
+        if not raw_p:
+            continue
+        price = float(raw_p)
+        if price <= 0:
+            continue
+        prev_close = float(item["prevClosePrice"]) if item.get("prevClosePrice") else None
+        if not prev_close and item.get("openPrice"):
+            prev_close = float(item["openPrice"])
+        results[sym] = {
+            "price": price,
+            "prev_close": prev_close,
+            "day_high": float(item["highPrice"]) if item.get("highPrice") else None,
+            "day_low": float(item["lowPrice"]) if item.get("lowPrice") else None,
+            "volume": float(item["quoteVolume"]) if item.get("quoteVolume") else None,
+            "currency": "USD",
+            "sparkline": [],
+            "_pair": pair,
+        }
+
+
+def _fetch_okx_spot_fallback(missing_syms: list[str]) -> dict[str, dict]:
+    """OKX public spot ticker yedeği (bölge kısıtsız, saniyelik canlı veri)."""
+    out: dict[str, dict] = {}
+    if not missing_syms:
+        return out
+    wanted = {f"{s}-USDT": s for s in missing_syms}
+    payload = http_get_json("https://www.okx.com/api/v5/market/tickers?instType=SPOT", timeout=10)
+    rows = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return out
+    for item in rows:
+        inst = item.get("instId")
+        sym = wanted.get(inst)
+        if not sym:
+            continue
+        try:
+            price = float(item.get("last") or 0)
+            if price <= 0:
+                continue
+            prev_close = float(item["open24h"]) if item.get("open24h") else None
+            out[sym] = {
+                "price": price,
+                "prev_close": prev_close,
+                "day_high": float(item["high24h"]) if item.get("high24h") else None,
+                "day_low": float(item["low24h"]) if item.get("low24h") else None,
+                "volume": float(item["volCcy24h"]) if item.get("volCcy24h") else None,
+                "currency": "USD",
+                "sparkline": [],
+            }
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def _update_live_crypto_cache(results: dict[str, dict], source: str) -> None:
+    global _LIVE_CRYPTO_TS, _LIVE_CRYPTO_AT, _LIVE_CRYPTO_SOURCE
+    if not results:
+        return
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    now_ts = time.time()
+    with _LIVE_CRYPTO_LOCK:
+        for sym, info in results.items():
+            _LIVE_CRYPTO_CACHE[sym] = {
+                "price": float(info["price"]),
+                "prev_close": info.get("prev_close"),
+                "day_high": info.get("day_high"),
+                "day_low": info.get("day_low"),
+                "volume": info.get("volume"),
+                "updated_at": now_iso,
+            }
+        _LIVE_CRYPTO_TS = now_ts
+        _LIVE_CRYPTO_AT = now_iso
+        _LIVE_CRYPTO_SOURCE = source
+
+
+def fetch_crypto_prices(with_klines: bool = True, extra_symbols: list[str] | None = None) -> tuple[dict[str, dict], list[str]]:
+    """Binance'ten toplu kripto verisi çeker; hata/engel olursa OKX ve CoinGecko'ya düşer."""
+    global _COINGECKO_LAST_TS
     results: dict[str, dict] = {}
     errors: list[str] = []
     pairs = {pair: sym for sym, _name, pair, _aliases in COIN_LIST}
+    all_wanted_syms = [sym for sym, _name, _pair, _aliases in COIN_LIST]
+    if extra_symbols:
+        for raw_s in extra_symbols:
+            s = (raw_s or "").upper().strip()
+            if s and s not in all_wanted_syms and "/" not in s:
+                pairs[f"{s}USDT"] = s
+                all_wanted_syms.append(s)
 
+    source_used = "Binance"
     try:
         symbols_param = urllib.parse.quote(json.dumps(list(pairs.keys()), separators=(",", ":")))
-        url = f"https://api.binance.com/api/v3/ticker/24hr?symbols={symbols_param}"
-        data = http_get_json(url, timeout=15)
+        try:
+            data = binance_get_json(f"/api/v3/ticker/24hr?symbols={symbols_param}", timeout=10)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 400:
+                # Listedeki tek bir parite geçersizse tüm ticker'ları çekip yerelde filtrele
+                data = binance_get_json("/api/v3/ticker/24hr", timeout=12)
+            else:
+                raise
         if isinstance(data, list) and data:
-            for item in data:
-                pair = item.get("symbol")
-                sym = pairs.get(pair)
-                if not sym:
-                    continue
-                price = float(item["lastPrice"])
-                prev_close = float(item["prevClosePrice"]) if item.get("prevClosePrice") else None
-                if not prev_close and item.get("openPrice"):
-                    prev_close = float(item["openPrice"])
-                results[sym] = {
-                    "price": price,
-                    "prev_close": prev_close,
-                    "day_high": float(item["highPrice"]) if item.get("highPrice") else None,
-                    "day_low": float(item["lowPrice"]) if item.get("lowPrice") else None,
-                    "volume": float(item["quoteVolume"]) if item.get("quoteVolume") else None,
-                    "currency": "USD",
-                    "sparkline": [],
-                    "_pair": pair,
-                }
+            _parse_binance_ticker_rows(data, pairs, results)
 
             # Sparkline için günlük mumları paralel çek (hızlı canlı güncellemede atlanır)
             if with_klines:
@@ -221,6 +349,7 @@ def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list
                     fut_map = {
                         ex.submit(fetch_binance_klines, info["_pair"]): sym
                         for sym, info in results.items()
+                        if "_pair" in info
                     }
                     for fut in as_completed(fut_map):
                         sym = fut_map[fut]
@@ -233,16 +362,29 @@ def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list
     except Exception as exc:
         errors.append(f"Binance toplu hata: {exc}")
 
-    # Eksik kalan coin varsa CoinGecko ile yedekle
-    missing = [sym for sym, _name, _pair, _aliases in COIN_LIST if sym not in results and sym in COINGECKO_IDS]
+    # 1. Yedek: OKX canlı spot ticker (coğrafi engelsiz ve hızlı)
+    missing = [sym for sym in all_wanted_syms if sym not in results]
     if missing:
+        try:
+            okx_res = _fetch_okx_spot_fallback(missing)
+            if okx_res:
+                if not results:
+                    source_used = "OKX"
+                results.update(okx_res)
+        except Exception as exc:
+            errors.append(f"OKX yedek hata: {exc}")
+
+    # 2. Yedek: CoinGecko (HTTP 429 hız sınırını aşmamak için en az 35 sn aralıkla)
+    missing = [sym for sym in all_wanted_syms if sym not in results and sym in COINGECKO_IDS]
+    if missing and (time.time() - _COINGECKO_LAST_TS >= 35.0):
+        _COINGECKO_LAST_TS = time.time()
         try:
             ids_str = ",".join(COINGECKO_IDS[s] for s in missing)
             url = (
                 f"https://api.coingecko.com/api/v3/simple/price"
                 f"?ids={ids_str}&vs_currencies=usd&include_24hr_change=true&include_24hr_vol=true"
             )
-            cg = http_get_json(url, timeout=15)
+            cg = http_get_json(url, timeout=12)
             for sym in missing:
                 cg_id = COINGECKO_IDS[sym]
                 entry = cg.get(cg_id)
@@ -253,6 +395,8 @@ def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list
                 prev_close = None
                 if chg_pct is not None and chg_pct > -100:
                     prev_close = price / (1.0 + (float(chg_pct) / 100.0))
+                if not results:
+                    source_used = "CoinGecko"
                 results[sym] = {
                     "price": price,
                     "prev_close": prev_close,
@@ -265,7 +409,51 @@ def fetch_crypto_prices(with_klines: bool = True) -> tuple[dict[str, dict], list
         except Exception as exc:
             errors.append(f"CoinGecko yedek hata: {exc}")
 
+    if results:
+        _update_live_crypto_cache(results, source_used)
+
     return results, errors
+
+
+def get_live_crypto_prices(symbols: list[str] | None = None, max_age_sec: float = 4.0) -> tuple[dict[str, float], str | None, str | None]:
+    """
+    Bellek içi canlı kripto fiyat önbelleğinden güncel USD fiyatlarını döndürür.
+    Önbellek max_age_sec'ten eskiyse veya istenen coin yoksa anında canlı çeker.
+    """
+    wanted = [s.upper().strip() for s in (symbols or []) if s and s.strip()]
+    now = time.time()
+    with _LIVE_CRYPTO_LOCK:
+        stale = (now - _LIVE_CRYPTO_TS) > max_age_sec or not _LIVE_CRYPTO_CACHE
+        missing = [s for s in wanted if s not in _LIVE_CRYPTO_CACHE]
+
+    if stale or missing:
+        if _LIVE_CRYPTO_FETCH_LOCK.acquire(timeout=6):
+            try:
+                now2 = time.time()
+                with _LIVE_CRYPTO_LOCK:
+                    still_stale = (now2 - _LIVE_CRYPTO_TS) > max_age_sec or not _LIVE_CRYPTO_CACHE
+                    still_missing = [s for s in wanted if s not in _LIVE_CRYPTO_CACHE]
+                if still_stale or still_missing:
+                    fetch_crypto_prices(with_klines=False, extra_symbols=still_missing or None)
+            except Exception:
+                pass
+            finally:
+                _LIVE_CRYPTO_FETCH_LOCK.release()
+
+    with _LIVE_CRYPTO_LOCK:
+        if wanted:
+            out = {s: _LIVE_CRYPTO_CACHE[s]["price"] for s in wanted if s in _LIVE_CRYPTO_CACHE}
+        else:
+            out = {s: info["price"] for s, info in _LIVE_CRYPTO_CACHE.items()}
+        return out, _LIVE_CRYPTO_AT, _LIVE_CRYPTO_SOURCE
+
+
+def get_live_crypto_price(symbol: str, max_age_sec: float = 4.0) -> float | None:
+    sym = (symbol or "").upper().strip()
+    if not sym:
+        return None
+    prices, _, _ = get_live_crypto_prices([sym], max_age_sec=max_age_sec)
+    return prices.get(sym)
 
 
 def fetch_truncgil_gold() -> dict[str, dict]:
@@ -337,30 +525,50 @@ def export_daily_csv(run_date: str) -> str:
     return csv_path
 
 
+_USD_TRY_CACHE: tuple[float | None, float] = (None, 0.0)
+
+
+def _get_cached_usd_try(max_age_sec: float = 60.0) -> float | None:
+    global _USD_TRY_CACHE
+    val, ts = _USD_TRY_CACHE
+    now = time.time()
+    if val and val > 0 and (now - ts) < max_age_sec:
+        return val
+    fresh = get_latest_price_value("USD/TRY")
+    if fresh and float(fresh) > 0:
+        _USD_TRY_CACHE = (float(fresh), now)
+        return float(fresh)
+    return val
+
+
 def run_crypto_fast(verbose: bool = False) -> dict:
-    """Yalnızca 40 kripto parayı tek Binance isteğiyle hızlı günceller (sparkline korunur)."""
+    """Yalnızca kripto paraları tek toplu istekle hızlı günceller (sparkline korunur)."""
     crypto_data, errors = fetch_crypto_prices(with_klines=False)
-    usd_try = get_latest_price_value("USD/TRY")
+    usd_try = _get_cached_usd_try()
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
     updated = 0
     if crypto_data:
-        with get_conn() as conn:
-            for sym, info in crypto_data.items():
-                price = info["price"]
-                price_try = price * usd_try if usd_try else None
-                update_live_price(
-                    conn=conn,
-                    symbol=sym,
-                    price=price,
-                    price_try=price_try,
-                    prev_close=info.get("prev_close"),
-                    day_high=info.get("day_high"),
-                    day_low=info.get("day_low"),
-                    volume=info.get("volume"),
-                    currency="USD",
-                    updated_at=now_iso,
-                )
-                updated += 1
+        catalog_coins = {sym for sym, _n, _p, _a in COIN_LIST}
+        bulk_items = []
+        for sym, info in crypto_data.items():
+            if sym not in catalog_coins:
+                continue
+            price = info["price"]
+            price_try = price * usd_try if usd_try else None
+            bulk_items.append({
+                "symbol": sym,
+                "price": price,
+                "price_try": price_try,
+                "prev_close": info.get("prev_close"),
+                "day_high": info.get("day_high"),
+                "day_low": info.get("day_low"),
+                "volume": info.get("volume"),
+                "currency": "USD",
+            })
+        if bulk_items:
+            with get_conn() as conn:
+                update_live_prices_bulk(conn, bulk_items, updated_at=now_iso)
+            updated = len(bulk_items)
     if verbose:
         print(f"[{now_iso}] Hızlı coin güncellemesi: {updated}/{len(COIN_LIST)}")
     return {"finished_at": now_iso, "updated": updated, "total": len(COIN_LIST), "errors": errors[:5]}

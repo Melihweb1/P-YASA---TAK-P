@@ -105,13 +105,14 @@ WEB_DIR = os.path.join(BASE_DIR, "web")
 PUBLIC_STATIC_PATHS = {"/login.html", "/manifest.json", "/sw.js", "/icon-192.png", "/icon-512.png"}
 
 REFRESH_LOCK = threading.Lock()
+CRYPTO_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
 
 AUTO_CONFIG = {
     "enabled": True,
     "full_interval_sec": 60,
-    "crypto_interval_sec": 6,
+    "crypto_interval_sec": 4,
     "crosscheck_interval_sec": 180,
     "coin_scan_interval_sec": 3600,
     "funds_interval_sec": 3600,
@@ -321,19 +322,29 @@ def run_analysis_async() -> bool:
     return True
 
 
+_LAST_PAPER_CRYPTO_CHECK = 0.0
+_CRYPTO_THREAD_STARTED = False
+
+
 def run_crypto_refresh_sync() -> None:
-    if not REFRESH_LOCK.acquire(blocking=False):
+    global _LAST_PAPER_CRYPTO_CHECK
+    if not CRYPTO_LOCK.acquire(blocking=False):
         return
     with STATE_LOCK:
-        if REFRESH_STATE["running"] or REFRESH_STATE["analysis_running"]:
-            REFRESH_LOCK.release()
-            return
         REFRESH_STATE["crypto_running"] = True
     try:
         res = run_crypto_fast(verbose=False)
-        fired = check_alarms() if res.get("updated", 0) > 0 else []
+        updated = res.get("updated", 0)
+        fired = check_alarms() if updated > 0 else []
+        now = time.time()
+        if updated > 0 and (now - _LAST_PAPER_CRYPTO_CHECK) >= 15.0:
+            _LAST_PAPER_CRYPTO_CHECK = now
+            try:
+                run_paper_cycles_for_enabled_users()
+            except Exception:
+                pass
         with STATE_LOCK:
-            if res.get("updated", 0) > 0:
+            if updated > 0:
                 REFRESH_STATE["data_version"] += 1
                 REFRESH_STATE["last_crypto_at"] = res["finished_at"]
             if fired:
@@ -345,10 +356,30 @@ def run_crypto_refresh_sync() -> None:
     finally:
         with STATE_LOCK:
             REFRESH_STATE["crypto_running"] = False
-        REFRESH_LOCK.release()
+        CRYPTO_LOCK.release()
+
+
+def crypto_refresh_loop() -> None:
+    """Kripto fiyatlarını Yahoo/analiz kilitlerinden bağımsız olarak sürekli canlı günceller."""
+    while not STOP_EVENT.is_set():
+        with STATE_LOCK:
+            enabled = AUTO_CONFIG["enabled"]
+            interval = max(3, int(AUTO_CONFIG.get("crypto_interval_sec") or 4))
+        if enabled:
+            run_crypto_refresh_sync()
+        if STOP_EVENT.wait(interval):
+            break
 
 
 def auto_refresh_loop() -> None:
+    global _CRYPTO_THREAD_STARTED
+    with STATE_LOCK:
+        start_crypto_thread = not _CRYPTO_THREAD_STARTED
+        if start_crypto_thread:
+            _CRYPTO_THREAD_STARTED = True
+    if start_crypto_thread:
+        threading.Thread(target=crypto_refresh_loop, daemon=True).start()
+
     last_checked_day = None
     while not STOP_EVENT.wait(1.0):
         now = time.time()
@@ -363,7 +394,6 @@ def auto_refresh_loop() -> None:
                 last_checked_day = today_str
 
         should_full = False
-        should_crypto = False
         should_cc = False
         should_cs = False
         should_funds = False
@@ -383,14 +413,6 @@ def auto_refresh_loop() -> None:
             if not REFRESH_STATE["running"] and not REFRESH_STATE["analysis_running"] and now >= REFRESH_STATE["next_full_ts"]:
                 should_full = True
                 REFRESH_STATE["next_full_ts"] = now + AUTO_CONFIG["full_interval_sec"]
-            elif (
-                not REFRESH_STATE["running"]
-                and not REFRESH_STATE["crypto_running"]
-                and not REFRESH_STATE["analysis_running"]
-                and now >= REFRESH_STATE["next_crypto_ts"]
-            ):
-                should_crypto = True
-                REFRESH_STATE["next_crypto_ts"] = now + AUTO_CONFIG["crypto_interval_sec"]
 
         if should_funds:
             run_funds_refresh_async()
@@ -400,8 +422,6 @@ def auto_refresh_loop() -> None:
             run_crosscheck_async()
         if should_full:
             run_full_refresh_async(reason="auto")
-        elif should_crypto:
-            run_crypto_refresh_sync()
 
 
 def apply_security_headers(handler: BaseHTTPRequestHandler) -> None:

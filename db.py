@@ -510,23 +510,27 @@ def upsert_price(
         ),
     )
 
-    # Sparkline içindeki geçmiş kapanış günlerini de veritabanına işle
+    # Sparkline içindeki geçmiş kapanış günlerini de toplu olarak veritabanına işle
     if sparkline:
+        spark_rows = []
         for pt in sparkline:
             d = pt.get("date")
             v = pt.get("value")
             if d and v is not None:
-                conn.execute(
-                    """
-                    INSERT INTO price_history (
-                        symbol, trade_date, close_price, price_try, day_high, day_low, volume, recorded_at
-                    ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)
-                    ON CONFLICT(symbol, trade_date) DO UPDATE SET
-                        close_price = excluded.close_price,
-                        recorded_at = excluded.recorded_at
-                    """,
-                    (symbol, d, float(v), float(v) if currency == "TRY" else None, now_iso),
-                )
+                vf = float(v)
+                spark_rows.append((symbol, d, vf, vf if currency == "TRY" else None, now_iso))
+        if spark_rows:
+            conn.executemany(
+                """
+                INSERT INTO price_history (
+                    symbol, trade_date, close_price, price_try, day_high, day_low, volume, recorded_at
+                ) VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?)
+                ON CONFLICT(symbol, trade_date) DO UPDATE SET
+                    close_price = excluded.close_price,
+                    recorded_at = excluded.recorded_at
+                """,
+                spark_rows,
+            )
 
     # Bugünkü canlı/son anlık kaydı güncelle
     conn.execute(
@@ -550,6 +554,23 @@ def get_latest_price_value(symbol: str) -> float | None:
     with get_conn() as conn:
         row = conn.execute("SELECT price FROM latest_prices WHERE symbol = ?", (symbol,)).fetchone()
     return float(row["price"]) if row and row["price"] is not None else None
+
+
+def get_latest_prices_map(symbols: list[str]) -> dict[str, float]:
+    clean = sorted({(s or "").upper().strip() for s in symbols if s and s.strip()})
+    if not clean:
+        return {}
+    placeholders = ",".join("?" for _ in clean)
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT symbol, price FROM latest_prices WHERE UPPER(symbol) IN ({placeholders})",
+            clean,
+        ).fetchall()
+    return {
+        str(r["symbol"]).upper(): float(r["price"])
+        for r in rows
+        if r["price"] is not None
+    }
 
 
 def update_live_price(
@@ -609,6 +630,88 @@ def update_live_price(
             recorded_at = excluded.recorded_at
         """,
         (symbol, today_str, price, price_try, day_high, day_low, volume, now_iso),
+    )
+
+
+def update_live_prices_bulk(
+    conn: sqlite3.Connection,
+    items: list[dict],
+    updated_at: str | None = None,
+) -> None:
+    """Birden fazla varlığın anlık fiyatlarını tek toplu SQL grubuyla günceller (Turso + SQLite hızlı)."""
+    if not items:
+        return
+    now_iso = updated_at or datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    today_str = now_iso[:10]
+
+    latest_rows = []
+    hist_rows = []
+    for it in items:
+        price = float(it["price"])
+        prev_close = it.get("prev_close")
+        change_abs = None
+        change_pct = None
+        if prev_close and prev_close > 0:
+            change_abs = price - prev_close
+            change_pct = (change_abs / prev_close) * 100.0
+        latest_rows.append((
+            it["symbol"],
+            price,
+            it.get("price_try"),
+            prev_close,
+            change_abs,
+            change_pct,
+            it.get("day_high"),
+            it.get("day_low"),
+            it.get("volume"),
+            it.get("currency", "USD"),
+            now_iso,
+        ))
+        hist_rows.append((
+            it["symbol"],
+            today_str,
+            price,
+            it.get("price_try"),
+            it.get("day_high"),
+            it.get("day_low"),
+            it.get("volume"),
+            now_iso,
+        ))
+
+    conn.executemany(
+        """
+        INSERT INTO latest_prices (
+            symbol, price, price_try, prev_close, change_abs, change_pct,
+            day_high, day_low, volume, currency, sparkline, is_calculated, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, ?)
+        ON CONFLICT(symbol) DO UPDATE SET
+            price = excluded.price,
+            price_try = excluded.price_try,
+            prev_close = excluded.prev_close,
+            change_abs = excluded.change_abs,
+            change_pct = excluded.change_pct,
+            day_high = excluded.day_high,
+            day_low = excluded.day_low,
+            volume = excluded.volume,
+            currency = excluded.currency,
+            updated_at = excluded.updated_at
+        """,
+        latest_rows,
+    )
+    conn.executemany(
+        """
+        INSERT INTO price_history (
+            symbol, trade_date, close_price, price_try, day_high, day_low, volume, recorded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(symbol, trade_date) DO UPDATE SET
+            close_price = excluded.close_price,
+            price_try = excluded.price_try,
+            day_high = excluded.day_high,
+            day_low = excluded.day_low,
+            volume = excluded.volume,
+            recorded_at = excluded.recorded_at
+        """,
+        hist_rows,
     )
 
 

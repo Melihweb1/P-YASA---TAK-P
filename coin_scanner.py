@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from alarms import send_telegram_message, send_windows_toast
 from assets import COIN_LIST
 from db import get_settings, init_db, save_coin_scan
-from fetcher import DEFAULT_HEADERS, log_line
+from fetcher import DEFAULT_HEADERS, binance_get_json, log_line
 
 
 TIMEFRAME_PROFILES = {
@@ -46,11 +46,8 @@ TIMEFRAME_PROFILES = {
 
 
 def _fetch_binance_klines_tf(pair: str, interval: str = "1h", limit: int = 120) -> list[dict]:
-    url = f"https://api.binance.com/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}"
-    req = urllib.request.Request(url, headers=DEFAULT_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            rows = json.loads(r.read().decode("utf-8", errors="replace"))
+        rows = binance_get_json(f"/api/v3/klines?symbol={pair}&interval={interval}&limit={limit}", timeout=10)
         return [
             {
                 "ts": int(row[0]),

@@ -34,11 +34,12 @@
     coinTf: "1h",
     newsCat: "all",
     lastPrices: new Map(),
+    lastPaperPrices: new Map(),
     dataVersion: 0, analysisVersion: 0, alarmVersion: 0, crosscheckVersion: 0, coinScanVersion: 0, alertSeq: 0,
     soundEnabled: true,
     autoEnabled: true, nextFullInSec: null, fullIntervalSec: 60,
     favorites: loadFavorites(),
-    livePollTimer: null, countdownTimer: null,
+    livePollTimer: null, countdownTimer: null, paperLiveTimer: null, paperFetchInFlight: false,
   };
 
   const el = {
@@ -1388,11 +1389,16 @@
     const posEl = document.getElementById("paperPositionsTbody");
     const trdEl = document.getElementById("paperTradesTbody");
     if (!kpiEl || !posEl || !trdEl) return;
+    if (!syncForm && state.paperFetchInFlight) return;
+    state.paperFetchInFlight = true;
     try {
-      const res = await fetch("/api/paper");
+      const res = await fetch("/api/paper", { cache: "no-store" });
+      if (res.status === 401) { window.location.replace("/login.html"); return; }
       if (!res.ok) return;
       renderPaperTrading(await res.json(), syncForm);
-    } catch {}
+    } catch {} finally {
+      state.paperFetchInFlight = false;
+    }
   }
 
   function renderPaperTrading(d, syncForm = true) {
@@ -1406,8 +1412,9 @@
     }
     const meta = document.getElementById("paperMetaText");
     if (meta) {
+      const liveTxt = d.live_updated_at ? `Canlı fiyat: ${fmtTime(d.live_updated_at)} (${d.price_source || "Binance"}) · ` : "";
       const t = cfg.last_run_at ? `Son kontrol: ${fmtTime(cfg.last_run_at)} · ` : "";
-      meta.textContent = `${t}${cfg.last_note || "Gerçek para kullanmaz."} · Komisyon: %${cfg.commission_pct}`;
+      meta.textContent = `${liveTxt}${t}${cfg.last_note || "Gerçek para kullanmaz."} · Komisyon: %${cfg.commission_pct}`;
     }
     // Arka plan canlı yenilemelerinde kullanıcının değiştirdiği form alanlarını / onay kutusunu ezme!
     if (syncForm) {
@@ -1434,33 +1441,41 @@
       ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
     }
 
-  function fmtQty(val) {
-    if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
-    const n = Number(val);
-    const maxF = n < 1 ? 6 : n < 100 ? 4 : 2;
-    return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: maxF });
-  }
+    function fmtQty(val) {
+      if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+      const n = Number(val);
+      const maxF = n < 1 ? 6 : n < 100 ? 4 : 2;
+      return n.toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: maxF });
+    }
 
-  function fmtDateTimeTr(iso) {
-    if (!iso) return "—";
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
-    return d.toLocaleString("tr-TR", {
-      day: "2-digit", month: "2-digit", year: "numeric",
-      hour: "2-digit", minute: "2-digit", second: "2-digit",
-    });
-  }
+    function fmtDateTimeTr(iso) {
+      if (!iso) return "—";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso.slice(0, 16).replace("T", " ");
+      return d.toLocaleString("tr-TR", {
+        day: "2-digit", month: "2-digit", year: "numeric",
+        hour: "2-digit", minute: "2-digit", second: "2-digit",
+      });
+    }
 
-  const posEl = document.getElementById("paperPositionsTbody");
+    const posEl = document.getElementById("paperPositionsTbody");
     const positions = d.positions || [];
     if (!positions.length) {
       posEl.innerHTML = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Hızlı sanal alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
     } else {
-      posEl.innerHTML = positions.map((p) => `<tr>
+      posEl.innerHTML = positions.map((p) => {
+        const prevP = state.lastPaperPrices.get(p.symbol);
+        const curP = Number(p.live_price);
+        let flash = "";
+        if (prevP !== undefined && Number.isFinite(curP)) {
+          flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
+        }
+        if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
+        return `<tr>
         <td><strong>${esc(p.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(p.opened_at)}</div></td>
         <td class="num mono">${fmtQty(p.quantity)} <span style="font-size:10px;color:var(--text-dim)">${esc(p.symbol)}</span></td>
         <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
-        <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
+        <td class="num mono ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
         <td class="num mono">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
         <td class="num mono" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
         <td class="num mono ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
@@ -1468,7 +1483,8 @@
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
           <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Sat</button>
         </td>
-      </tr>`).join("");
+      </tr>`;
+      }).join("");
       posEl.querySelectorAll(".btn-paper-chart").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.pcsym)));
       posEl.querySelectorAll(".btn-paper-close").forEach((b) => b.addEventListener("click", async () => {
         const res = await fetch("/api/paper/sell", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbol: b.dataset.psym }) });
@@ -1529,10 +1545,17 @@
       if (el.countdownText) el.countdownText.textContent = fmtCountdown(state.nextFullInSec);
     }, 1000);
 
+    // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 3 saniyede canlı güncelle
+    clearInterval(state.paperLiveTimer);
+    state.paperLiveTimer = setInterval(() => {
+      if (document.hidden) return;
+      if (state.view === "portfolio") fetchPaperTrading(false);
+    }, 3000);
+
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
       try {
-        const res = await fetch(`/api/refresh-status?alert_seq=${state.alertSeq}`);
+        const res = await fetch(`/api/refresh-status?alert_seq=${state.alertSeq}`, { cache: "no-store" });
         if (res.status === 401) { window.location.replace("/login.html"); return; }
         if (!res.ok) return;
         const st = await res.json();
