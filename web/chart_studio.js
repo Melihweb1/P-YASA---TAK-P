@@ -1234,8 +1234,8 @@
     if (e.ovVwap) e.ovVwap.checked = true;
     if (e.ovLevels) e.ovLevels.checked = true;
     if (e.ovVol) e.ovVol.checked = true;
-    if (e.subPanelSel && e.subPanelSel.value === "none") {
-      e.subPanelSel.value = "rsi";
+    if (e.subPanel && e.subPanel.value === "none") {
+      e.subPanel.value = "rsi";
       st.subPanel = "rsi";
     }
 
