@@ -73,7 +73,7 @@ def _classify_diff(diff_pct: float | None, is_coin: bool = False) -> str:
 
 def run_cross_check() -> list[dict]:
     """Veritabanındaki canlı fiyatları bağımsız ikinci kaynaklarla karşılaştırır."""
-    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     with get_conn() as conn:
         rows = conn.execute(
@@ -138,8 +138,12 @@ def run_cross_check() -> list[dict]:
             continue
         p1 = float(loc["price"])
         t_entry = tr_data.get(tr_key) or {}
-        p2_raw = t_entry.get(field) or t_entry.get("Buying")
-        p2 = float(p2_raw) if (p2_raw is not None and float(p2_raw) > 0) else None
+        if sym.endswith("/TRY") and t_entry.get("Buying") and t_entry.get("Selling"):
+            # Yahoo orta piyasa kuru verdiğinden dövizde Truncgil alış/satış ortalaması ile kıyasla
+            p2 = (float(t_entry["Buying"]) + float(t_entry["Selling"])) / 2.0
+        else:
+            p2_raw = t_entry.get(field) or t_entry.get("Buying")
+            p2 = float(p2_raw) if (p2_raw is not None and float(p2_raw) > 0) else None
         diff_pct = ((p1 - p2) / p2 * 100.0) if (p2 and p2 > 0) else None
         results.append({
             "symbol": sym,
