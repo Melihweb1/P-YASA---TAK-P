@@ -1,7 +1,6 @@
 (() => {
   const FAVORITES_KEY = "piyasa_takip_favorites_v1";
   const SUMMARY_SYMBOLS = ["XU100", "XU030", "GAU/TRY", "USD/TRY", "EUR/TRY", "BTC"];
-  const FOREIGN_SUMMARY_SYMBOLS = ["SPX", "NDX", "DAX", "FTSE", "N225", "HSI"];
   const DONUT_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#a855f7", "#ef4444", "#06b6d4", "#ec4899", "#84cc16"];
 
   const CAT_LABELS = {
@@ -32,7 +31,10 @@
     aCategory: "all", aQuery: "", aSignal: "all", aSortBy: "score", aSortDir: "desc",
     coinAction: "all",
     coinTf: "1h",
+    marketMode: "table",
     newsCat: "all",
+    calRegion: "all",
+    newsCalendar: [],
     lastPrices: new Map(),
     lastPaperPrices: new Map(),
     dataVersion: 0, analysisVersion: 0, alarmVersion: 0, crosscheckVersion: 0, coinScanVersion: 0, alertSeq: 0,
@@ -78,13 +80,13 @@
     unifiedFundsTbody: document.getElementById("unifiedFundsTbody"),
     jumpToAllFundsBtn: document.getElementById("jumpToAllFundsBtn"),
     marketTbody: document.getElementById("marketTbody"),
-    foreignSummaryStrip: document.getElementById("foreignSummaryStrip"),
-    foreignRegionBar: document.getElementById("foreignRegionBar"),
-    foreignScopeBadge: document.getElementById("foreignScopeBadge"),
-    foreignSearchInput: document.getElementById("foreignSearchInput"),
-    foreignClearBtn: document.getElementById("foreignClearBtn"),
-    foreignCountText: document.getElementById("foreignCountText"),
-    foreignTbody: document.getElementById("foreignTbody"),
+    marketHeatmapCard: document.getElementById("marketHeatmapCard"),
+    marketHeatmapBody: document.getElementById("marketHeatmapBody"),
+    heatmapMeta: document.getElementById("heatmapMeta"),
+    aiMarketPulseBar: document.getElementById("aiMarketPulseBar"),
+    paperRiskDoctor: document.getElementById("paperRiskDoctor"),
+    aiDailyBriefCard: document.getElementById("aiDailyBriefCard"),
+    calRegionChips: document.getElementById("calRegionChips"),
     fundsMetaText: document.getElementById("fundsMetaText"),
     fundsRefreshBtn: document.getElementById("fundsRefreshBtn"),
     fundsCategoryBar: document.getElementById("fundsCategoryBar"),
@@ -299,12 +301,11 @@
   function switchView(v, symForStudio = null) {
     state.view = v;
     el.navTabs.forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-    ["markets", "foreign", "analysis", "studio", "portfolio", "alarms", "users", "news", "edu"].forEach((name) => {
+    ["markets", "analysis", "studio", "portfolio", "alarms", "users", "news", "edu"].forEach((name) => {
       const pane = document.getElementById(`view-${name}`);
       if (pane) pane.classList.toggle("hidden", name !== v);
     });
-    if (v === "foreign") fetchForeign();
-    else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
+    if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
     else if (v === "portfolio") {
       if (state.paperSummary) renderPaperTrading(state.paperSummary, true);
@@ -314,17 +315,19 @@
     }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "users") { fetchAdminUsers(); }
-    else if (v === "news") fetchNews();
+    else if (v === "news") { fetchNews(); updateConverter(); updateAiDailyBrief(); }
     else if (v === "edu") { if (typeof updateEduCalc === "function") updateEduCalc(); }
   }
 
   function syncMarketFundsMode() {
     const isFunds = state.category === "funds";
+    const isHeat = !isFunds && state.marketMode === "heatmap";
     if (el.marketSearchRow) el.marketSearchRow.classList.toggle("hidden", isFunds);
-    if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isFunds);
+    if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isFunds || isHeat);
+    if (el.marketHeatmapCard) el.marketHeatmapCard.classList.toggle("hidden", !isHeat);
     if (el.marketFundsControls) el.marketFundsControls.classList.toggle("hidden", !isFunds);
     if (el.marketFundsTableCard) el.marketFundsTableCard.classList.toggle("hidden", !isFunds);
-    if (el.unifiedFundsCard && state.category !== "all") el.unifiedFundsCard.classList.add("hidden");
+    if (el.unifiedFundsCard && (isHeat || state.category !== "all")) el.unifiedFundsCard.classList.add("hidden");
     const fSubBar = document.getElementById("marketForeignSubBar");
     if (fSubBar) fSubBar.classList.toggle("hidden", state.category !== "yabanci");
   }
@@ -426,16 +429,6 @@
       el.tickerTrack.querySelectorAll(".tape-item").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.tape)));
     }
 
-    el.foreignSummaryStrip.innerHTML = FOREIGN_SUMMARY_SYMBOLS.map((s) => map.get(s)).filter(Boolean).map((c) => {
-      const dir = c.change_pct > 0.0001 ? "is-up" : c.change_pct < -0.0001 ? "is-down" : "";
-      return `
-      <button type="button" class="summary-card ${dir}" data-symbol="${esc(c.symbol)}">
-        <div class="sum-top"><span class="sum-label">${esc(c.name)}</span><span class="sum-chg ${chgCls(c.change_pct)}">${fmtPct(c.change_pct)}</span></div>
-        <div class="sum-price">${fmtPrice(c.price, c.currency)}</div>
-      </button>`;
-    }).join("");
-    el.foreignSummaryStrip.querySelectorAll(".summary-card").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.symbol)));
-
     // Günün En Çok Yükselen / Düşen şeridi
     if (el.moversBar) {
       const valid = state.allAssets.filter((x) => x.change_pct !== null && !Number.isNaN(Number(x.change_pct)));
@@ -447,6 +440,136 @@
         <div class="movers-group"><span class="movers-label">▼ Düşen</span>${losers.map((x) => pill(x, false)).join("")}</div>`;
       el.moversBar.querySelectorAll(".mover-pill").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.mv)));
     }
+
+    renderAiMarketPulse(map);
+    if (state.view === "news") {
+      updateConverter();
+      updateAiDailyBrief();
+    }
+  }
+
+  function computeMarketRegimeStats() {
+    const valid = state.allAssets.filter((x) => x.change_pct !== null && !Number.isNaN(Number(x.change_pct)));
+    const up = valid.filter((x) => x.change_pct > 0.05).length;
+    const dn = valid.filter((x) => x.change_pct < -0.05).length;
+    const flat = Math.max(0, valid.length - up - dn);
+    const total = Math.max(1, valid.length);
+    const breadthPct = (up / total) * 100;
+    const vixObj = state.allAssets.find((x) => x.symbol === "VIX");
+    const vix = vixObj && vixObj.price != null ? Number(vixObj.price) : null;
+    const btcObj = state.allAssets.find((x) => x.symbol === "BTC");
+    const btcChg = btcObj && btcObj.change_pct != null ? Number(btcObj.change_pct) : 0;
+
+    // Şeffaf 0-100 AI Piyasa Nabzı Skoru (Genişlik %60 + VIX %25 + BTC momentum %15)
+    let score = breadthPct * 0.65;
+    if (vix != null) {
+      const vixScore = vix <= 14 ? 90 : vix <= 18 ? 72 : vix <= 24 ? 48 : vix <= 30 ? 28 : 12;
+      score += vixScore * 0.22;
+    } else {
+      score += 50 * 0.22;
+    }
+    const btcScore = Math.max(10, Math.min(90, 50 + btcChg * 6));
+    score += btcScore * 0.13;
+    score = Math.max(0, Math.min(100, Math.round(score)));
+
+    let label = "Dengeli", col = "#fcd535", note = "Piyasada yükselen ve düşen varlıklar dengede — seçici hareket edip stop koymak en sağlıklısı.";
+    if (score >= 70) { label = "Güçlü İştah"; col = "#0ecb81"; note = "Alıcılar piyasaya hakim. Fırsatlar bol ama tepeden kovalamamaya dikkat et."; }
+    else if (score >= 56) { label = "Ilımlı Pozitif"; col = "#34e09b"; note = "Çoğu varlık yeşil bölgede; trend yönünde kademeli takip uygun."; }
+    else if (score <= 28) { label = "Aşırı Korku"; col = "#f6465d"; note = "Geniş çaplı satış baskısı var. Nakit koruması ve sabır öncelikli."; }
+    else if (score <= 44) { label = "Temkinli / Korku"; col = "#fb7185"; note = "Satıcılar biraz daha baskın; dönüş onayı olmadan acele etme."; }
+
+    // Kategori bazlı ortalama değişim
+    const catStats = {};
+    for (const a of valid) {
+      const c = a.primary_category || "diger";
+      if (!catStats[c]) catStats[c] = { sum: 0, n: 0 };
+      catStats[c].sum += Number(a.change_pct || 0);
+      catStats[c].n += 1;
+    }
+    const catAvg = Object.entries(catStats).map(([k, v]) => ({
+      key: k,
+      label: CAT_LABELS[k] || k,
+      avg: v.sum / v.n,
+      n: v.n,
+    })).sort((a, b) => b.avg - a.avg);
+
+    return { up, dn, flat, total: valid.length, breadthPct, vix, btcChg, score, label, col, note, catAvg };
+  }
+
+  function renderAiMarketPulse() {
+    if (!el.aiMarketPulseBar || !state.allAssets.length) return;
+    const s = computeMarketRegimeStats();
+    const upW = ((s.up / Math.max(1, s.total)) * 100).toFixed(1);
+    const flW = ((s.flat / Math.max(1, s.total)) * 100).toFixed(1);
+    const dnW = ((s.dn / Math.max(1, s.total)) * 100).toFixed(1);
+    const lead = s.catAvg[0];
+    const lag = s.catAvg[s.catAvg.length - 1];
+    el.aiMarketPulseBar.innerHTML = `
+      <div class="pulse-left" style="--pulse-col:${s.col}">
+        <div class="pulse-ring">${s.score}</div>
+        <div>
+          <div class="pulse-label">AI Piyasa Nabzı</div>
+          <div class="pulse-state">${s.label}</div>
+        </div>
+      </div>
+      <div class="pulse-mid">
+        <div class="breadth-head">
+          <span>Piyasa Genişliği: <strong class="up-t">${s.up} ↑</strong> · <strong>${s.flat} →</strong> · <strong class="dn-t">${s.dn} ↓</strong></span>
+          <span>%${s.breadthPct.toFixed(0)} yeşil</span>
+        </div>
+        <div class="breadth-track">
+          <div class="breadth-up" style="width:${upW}%"></div>
+          <div class="breadth-flat" style="width:${flW}%"></div>
+          <div class="breadth-dn" style="width:${dnW}%"></div>
+        </div>
+        <div class="pulse-note">${esc(s.note)}</div>
+      </div>
+      <div class="pulse-right">
+        ${s.vix != null ? `<span class="pulse-pill">VIX ${s.vix.toFixed(1)}</span>` : ""}
+        ${lead ? `<span class="pulse-pill up-t">Lider: ${esc(lead.label)} ${fmtPct(lead.avg)}</span>` : ""}
+        ${lag && lag !== lead ? `<span class="pulse-pill dn-t">Zayıf: ${esc(lag.label)} ${fmtPct(lag.avg)}</span>` : ""}
+      </div>`;
+  }
+
+  function heatBg(pct) {
+    const v = Number(pct);
+    if (pct === null || Number.isNaN(v)) return "#1e293b";
+    if (v >= 3.5) return "#047857";
+    if (v >= 1.5) return "#065f46";
+    if (v >= 0.25) return "#064e3b";
+    if (v > -0.25) return "#27303f";
+    if (v > -1.5) return "#5c1b24";
+    if (v > -3.5) return "#7f1d1d";
+    return "#991b1b";
+  }
+
+  function renderMarketHeatmap(items) {
+    if (!el.marketHeatmapBody) return;
+    if (el.heatmapMeta) el.heatmapMeta.textContent = `${items.length} varlık · Kutuya tıklayınca grafik & AI analiz açılır`;
+    if (!items.length) {
+      el.marketHeatmapBody.innerHTML = `<div class="pos-empty-card">Bu filtrede gösterilecek varlık yok.</div>`;
+      return;
+    }
+    const groups = new Map();
+    for (const it of items) {
+      const cat = it.primary_category || "diger";
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(it);
+    }
+    const html = Array.from(groups.entries()).map(([cat, list]) => {
+      const sorted = [...list].sort((a, b) => Number(b.change_pct || -999) - Number(a.change_pct || -999));
+      const tiles = sorted.map((it) => `
+        <button type="button" class="hm-tile" style="background:${heatBg(it.change_pct)}" data-hm-sym="${esc(it.symbol)}" title="${esc(it.name)} · ${fmtPrice(it.price, it.currency)}">
+          <b>${esc(it.symbol)}</b>
+          <span>${fmtPct(it.change_pct)}</span>
+          <small>${esc(it.name)}</small>
+        </button>`).join("");
+      return `<div><div class="hm-group-title"><span>${esc(CAT_LABELS[cat] || cat)}</span><span>${sorted.length} varlık</span></div><div class="hm-grid">${tiles}</div></div>`;
+    }).join("");
+    el.marketHeatmapBody.innerHTML = html;
+    el.marketHeatmapBody.querySelectorAll("[data-hm-sym]").forEach((b) => {
+      b.addEventListener("click", () => switchView("studio", b.dataset.hmSym));
+    });
   }
 
   function renderFilterBars() {
@@ -520,8 +643,6 @@
     el.analysisScopeBadge.textContent = al;
     el.analysisSearchInput.placeholder = `${al} içinde ara…`;
     el.analysisClearBtn.classList.toggle("hidden", !state.aQuery);
-    el.foreignScopeBadge.textContent = CAT_LABELS[state.fCat] || "Yabancı";
-    el.foreignClearBtn.classList.toggle("hidden", !state.fQuery);
   }
 
   function renderAssetRows(tbody, items, emptyText) {
@@ -551,7 +672,7 @@
         </tr>`;
     }).join("");
     tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".fav-btn")) switchView("studio", tr.dataset.symbol); }));
-    tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); if (state.view === "foreign") fetchForeign(); else fetchAssets(); }));
+    tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); fetchAssets(); }));
   }
 
   function fundFavKey(code) { return `FUND:${String(code || "").toUpperCase()}`; }
@@ -677,39 +798,35 @@
       }
     }
     const label = CAT_LABELS[state.category] || state.category;
+    const isHeat = state.marketMode === "heatmap" && state.category !== "funds";
     if (state.category === "all") {
       const grand = items.length + fundItems.length;
       el.resultCountText.textContent = qTrim
         ? `Tümü · ${grand} sonuç (${items.length} piyasa · ${fundItems.length} fon)`
         : `${grand} toplam (${items.length} piyasa · ${fundItems.length} fon)`;
-      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", Boolean(qTrim && items.length === 0 && fundItems.length > 0));
-      renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isHeat || Boolean(qTrim && items.length === 0 && fundItems.length > 0));
+      if (!isHeat) renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+      else if (el.unifiedFundsCard) el.unifiedFundsCard.classList.add("hidden");
     } else if (state.category === "fav") {
       const grand = items.length + fundItems.length;
       el.resultCountText.textContent = grand
         ? `Favoriler · ${grand} (${items.length} piyasa · ${fundItems.length} fon)`
         : "Henüz favori eklenmedi";
-      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", Boolean(items.length === 0 && fundItems.length > 0));
-      renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isHeat || Boolean(items.length === 0 && fundItems.length > 0));
+      if (!isHeat) renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+      else if (el.unifiedFundsCard) el.unifiedFundsCard.classList.add("hidden");
     } else {
-      if (el.marketTableCard) el.marketTableCard.classList.remove("hidden");
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isHeat);
       if (el.unifiedFundsCard) el.unifiedFundsCard.classList.add("hidden");
       el.resultCountText.textContent = qTrim ? `${label} · ${items.length} sonuç` : `${items.length} varlık`;
     }
+    if (el.marketHeatmapCard) el.marketHeatmapCard.classList.toggle("hidden", !isHeat);
     document.querySelectorAll(".data-table th.sortable").forEach((th) => {
       const ind = th.querySelector(".sort-ind");
       if (ind) ind.textContent = th.dataset.sort === state.sortBy ? (state.sortDir === "asc" ? "▲" : "▼") : "";
     });
-    renderAssetRows(el.marketTbody, items, qTrim ? `"${label}" içinde "${qTrim}" bulunamadı` : "Kayıt yok");
-  }
-
-  async function fetchForeign() {
-    const p = new URLSearchParams({ category: state.fCat, q: state.fQuery, sort: "default", dir: "asc" });
-    const res = await fetch(`/api/assets?${p}`);
-    if (!res.ok) return;
-    const items = (await res.json()).items || [];
-    el.foreignCountText.textContent = `${items.length} yabancı varlık`;
-    renderAssetRows(el.foreignTbody, items, state.fQuery.trim() ? `Bu bölgede "${state.fQuery.trim()}" bulunamadı` : "Kayıt yok");
+    if (isHeat) renderMarketHeatmap(items);
+    else renderAssetRows(el.marketTbody, items, qTrim ? `"${label}" içinde "${qTrim}" bulunamadı` : "Kayıt yok");
   }
 
   async function fetchCoinSignals() {
@@ -1134,6 +1251,102 @@
       </div>`;
   }
 
+  function renderCalendar() {
+    const list = (state.newsCalendar || []).filter((c) => state.calRegion === "all" || c.region === state.calRegion);
+    el.calendarList.innerHTML = list.map((c) => {
+      const stars = "★".repeat(Math.max(1, Math.min(3, Number(c.stars || 2)))) + "☆".repeat(Math.max(0, 3 - Number(c.stars || 2)));
+      const soon = Number(c.days_left ?? 99) <= 3;
+      const cd = c.countdown ? `<span class="cal-cd ${soon ? "soon" : ""}">${esc(c.countdown)}</span>` : "";
+      return `<div class="cal-item">
+        <div class="cal-top">
+          <div style="display:flex;align-items:center;gap:6px"><span class="cal-tag">${esc(c.tag)}</span><span class="cal-stars" title="Oynaklık etkisi: ${esc(c.impact)}">${stars}</span></div>
+          ${cd}
+        </div>
+        <div class="cal-title">${esc(c.title)}</div>
+        <div class="cal-date">${esc(c.next_date ? `${c.next_date} · ` : "")}${esc(c.cadence)}</div>
+        ${c.note ? `<div class="cal-note">${esc(c.note)}</div>` : ""}
+      </div>`;
+    }).join("") || `<div style="color:var(--text-dim);font-size:12px">Bu bölgede yaklaşan olay yok.</div>`;
+  }
+
+  function updateAiDailyBrief() {
+    if (!el.aiDailyBriefCard) return;
+    const s = state.allAssets.length ? computeMarketRegimeStats() : null;
+    const nextEv = (state.newsCalendar || [])[0];
+    if (!s) {
+      el.aiDailyBriefCard.innerHTML = `<div class="brief-head"><span class="brief-tag">AI GÜNLÜK BRİFİNG</span></div><div style="font-size:12px;color:var(--text-dim)">Canlı piyasa verileri yükleniyor…</div>`;
+      return;
+    }
+    const lead = s.catAvg[0];
+    const lag = s.catAvg[s.catAvg.length - 1];
+    el.aiDailyBriefCard.innerHTML = `
+      <div class="brief-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span class="brief-tag">AI GÜNLÜK BRİFİNG</span>
+          <strong style="font-size:13.5px;color:#f8fafc">Bugünün Piyasa Özeti</strong>
+        </div>
+        <span style="font-size:11px;color:var(--text-dim)">Yapay zeka sentezi · Yatırım tavsiyesi değildir</span>
+      </div>
+      <div class="brief-grid">
+        <div class="brief-box">
+          <span>Piyasa Havası</span>
+          <strong style="color:${s.col}">${s.label} (${s.score}/100)</strong>
+          <small>${s.up} varlık yükselişte, ${s.dn} düşüşte${s.vix != null ? ` · VIX ${s.vix.toFixed(1)}` : ""}.</small>
+        </div>
+        <div class="brief-box">
+          <span>Para Nereye Akıyor?</span>
+          <strong>${lead ? `${esc(lead.label)} (${fmtPct(lead.avg)})` : "—"}</strong>
+          <small>${lag && lag !== lead ? `En zayıf: ${esc(lag.label)} (${fmtPct(lag.avg)}).` : "Tek yönlü hareket hakim."}</small>
+        </div>
+        <div class="brief-box">
+          <span>Sıradaki Kritik Veri</span>
+          <strong>${nextEv ? esc(nextEv.title) : "Takvim yükleniyor"}</strong>
+          <small>${nextEv ? `${esc(nextEv.countdown)} · ${esc(nextEv.impact)} oynaklık beklenebilir.` : "Önemli günlerde pozisyon boyutunu küçük tut."}</small>
+        </div>
+      </div>`;
+  }
+
+  function updateConverter() {
+    const resEl = document.getElementById("convResult");
+    const amtEl = document.getElementById("convAmount");
+    const fromEl = document.getElementById("convFrom");
+    const toEl = document.getElementById("convTo");
+    if (!resEl || !amtEl || !fromEl || !toEl) return;
+    const ratesTry = { TRY: 1 };
+    const mapSym = { USD: "USD/TRY", EUR: "EUR/TRY", GBP: "GBP/TRY", CHF: "CHF/TRY", GAU: "GAU/TRY" };
+    Object.entries(mapSym).forEach(([k, sym]) => {
+      const a = state.allAssets.find((x) => x.symbol === sym);
+      if (a && a.price > 0) ratesTry[k] = Number(a.price);
+    });
+    const amt = Math.max(0, Number(amtEl.value) || 0);
+    const fr = fromEl.value, to = toEl.value;
+    if (!ratesTry[fr] || !ratesTry[to]) { resEl.textContent = "Canlı kur bekleniyor…"; return; }
+    const val = (amt * ratesTry[fr]) / ratesTry[to];
+    const fmt = val >= 100 ? val.toLocaleString("tr-TR", { maximumFractionDigits: 2 }) : val.toLocaleString("tr-TR", { maximumFractionDigits: 4 });
+    resEl.textContent = `${amt.toLocaleString("tr-TR")} ${fr} = ${fmt} ${to}`;
+  }
+
+  function updateFibCalc() {
+    const hiEl = document.getElementById("fibHigh");
+    const loEl = document.getElementById("fibLow");
+    const out = document.getElementById("fibResult");
+    if (!hiEl || !loEl || !out) return;
+    const hi = Number(hiEl.value), lo = Number(loEl.value);
+    if (!(hi > 0 && lo > 0 && hi > lo)) {
+      out.innerHTML = `<span style="font-size:11.5px;color:var(--text-dim)">Tepe fiyattan küçük bir dip fiyat gir (örn: Tepe 100, Dip 80).</span>`;
+      return;
+    }
+    const diff = hi - lo;
+    const lvls = [
+      ["%23.6", hi - diff * 0.236],
+      ["%38.2", hi - diff * 0.382],
+      ["%50.0", hi - diff * 0.5],
+      ["%61.8 (Altın)", hi - diff * 0.618],
+      ["%78.6", hi - diff * 0.786],
+    ];
+    out.innerHTML = lvls.map(([lbl, v]) => `<div class="fib-row"><b>${lbl}</b><span>${v.toLocaleString("tr-TR", { maximumFractionDigits: 4 })}</span></div>`).join("");
+  }
+
   async function fetchNews() {
     el.newsList.innerHTML = `<div style="color:var(--text-dim);padding:16px 0">Yükleniyor…</div>`;
     const res = await fetch(`/api/news?category=${encodeURIComponent(state.newsCat)}`);
@@ -1144,8 +1357,10 @@
         <div class="news-item-top"><span class="news-src ${n.category === "coin" ? "coin" : ""}">${esc(n.source)}</span><span>${esc(n.pub_date ? n.pub_date.slice(0, 22) : "")}</span></div>
         <div class="news-title">${esc(n.title)}</div>
       </a>`).join("") || `<div style="color:var(--text-dim)">Haber alınamadı.</div>`;
-    el.calendarList.innerHTML = (d.calendar || []).map((c) => `
-      <div class="cal-item"><div class="cal-top"><span class="cal-tag">${esc(c.tag)}</span><span class="cal-imp">${esc(c.impact)}</span></div><div class="cal-title">${esc(c.title)}</div><div class="cal-date">${esc(c.cadence)}</div></div>`).join("");
+    state.newsCalendar = d.calendar || [];
+    renderCalendar();
+    updateAiDailyBrief();
+    updateConverter();
   }
 
   async function openVerifyModal() {
@@ -1670,6 +1885,126 @@
     }
   }
 
+  function renderRiskDoctor(d) {
+    const box = el.paperRiskDoctor || document.getElementById("paperRiskDoctor");
+    if (!box || !d || !d.kpis) return;
+    const k = d.kpis;
+    const positions = d.positions || [];
+    const eq = Math.max(0.01, Number(k.total_equity || 0));
+    const cash = Number(k.cash || 0);
+    const cashPct = (cash / eq) * 100;
+
+    if (!positions.length) {
+      box.innerHTML = `<div class="rd-head">
+        <div class="rd-title-wrap">
+          <div class="rd-score" style="--rd-col:#0ecb81">100</div>
+          <div>
+            <div class="rd-title">AI Risk Doktoru</div>
+            <div class="rd-sub">Tüm paran (%100) güvende nakitte — sıfır piyasa riski.</div>
+          </div>
+        </div>
+        <span class="rd-badge" style="--rd-col:#0ecb81">Sağlıklı</span>
+      </div>`;
+      return;
+    }
+
+    let score = 100;
+    const notes = [];
+    // 1. Nakit yastığı kontrolü
+    if (cashPct < 5) {
+      score -= 22;
+      notes.push(["bad", `<b>Nakit kritik (%${cashPct.toFixed(1)}):</b> Düşüşte ekleme yapma veya yeni fırsat yakalama şansın kalmadı. Genelde %20–30 nakit tampon önerilir.`]);
+    } else if (cashPct < 20) {
+      score -= 10;
+      notes.push(["warn", `<b>Nakit düşük (%${cashPct.toFixed(1)}):</b> Acil fırsatlar için bir miktar daha nakit ayırmak dengeyi artırır.`]);
+    } else {
+      notes.push(["ok", `<b>Nakit tamponu iyi (%${cashPct.toFixed(1)}):</b> Hem riski dengeliyor hem yeni fırsatlara alan bırakıyor.`]);
+    }
+
+    // 2. Tek varlık yoğunlaşması
+    const topPos = [...positions].sort((a, b) => Number(b.market_value || 0) - Number(a.market_value || 0))[0];
+    const topPct = topPos ? (Number(topPos.market_value || 0) / eq) * 100 : 0;
+    if (topPct > 45) {
+      score -= 24;
+      notes.push(["bad", `<b>Tek varlık riski (${esc(topPos.symbol)} %${topPct.toFixed(1)}):</b> Bütçenin neredeyse yarısı tek coinde. Beklenmedik düşüşte tüm portföy sarsılabilir.`]);
+    } else if (topPct > 30) {
+      score -= 12;
+      notes.push(["warn", `<b>Yoğunlaşma yüksek (${esc(topPos.symbol)} %${topPct.toFixed(1)}):</b> Tek varlık için %25–30 üst sınırı aşılıyor.`]);
+    } else {
+      notes.push(["ok", `<b>Dağılım dengeli:</b> En büyük pozisyon ${esc(topPos.symbol)} (%${topPct.toFixed(1)}).`]);
+    }
+
+    // 3. Stop-Loss koruması & en kötü senaryo zararı
+    let withStop = 0;
+    let totalRiskTry = 0;
+    for (const p of positions) {
+      const stop = Number(p.stop_price || 0);
+      const live = Number(p.live_price || p.entry_price || 0);
+      const qty = Number(p.quantity || 0);
+      const mv = Number(p.market_value || 0);
+      if (stop > 0) {
+        withStop += 1;
+        if (live > stop && qty > 0) {
+          const dropRatio = Math.min(1, (live - stop) / live);
+          totalRiskTry += mv * dropRatio;
+        }
+      }
+    }
+    const riskPct = (totalRiskTry / eq) * 100;
+    if (withStop < positions.length) {
+      score -= 25;
+      notes.push(["bad", `<b>Stop eksik (${withStop}/${positions.length} korunuyor):</b> Bazı pozisyonlarda otomatik zarar kes yok!`]);
+    } else {
+      notes.push(["ok", `<b>Stop koruması tam (${withStop}/${positions.length}):</b> Tüm açık pozisyonlar otomatik stop ile izleniyor.`]);
+    }
+
+    if (riskPct > 8) {
+      score -= 18;
+      notes.push(["bad", `<b>Hepsi stop olursa:</b> ~${fmtTry(totalRiskTry)} (%${riskPct.toFixed(1)}) kayıp riski var — biraz yüksek!`]);
+    } else if (riskPct > 4) {
+      score -= 8;
+      notes.push(["warn", `<b>Hepsi stop olursa:</b> ~${fmtTry(totalRiskTry)} (%${riskPct.toFixed(1)}) kayıp riski (kabul edilebilir üst sınır).`]);
+    } else {
+      notes.push(["ok", `<b>Toplam stop riski kontrollü:</b> ~${fmtTry(totalRiskTry)} (%${riskPct.toFixed(1)}).`]);
+    }
+
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    const badge = score >= 80 ? "Sağlıklı" : score >= 55 ? "Orta Risk" : "Dikkat — Riskli";
+    const col = score >= 80 ? "#0ecb81" : score >= 55 ? "#fcd535" : "#f6465d";
+
+    box.innerHTML = `
+      <div class="rd-head">
+        <div class="rd-title-wrap">
+          <div class="rd-score" style="--rd-col:${col}">${score}</div>
+          <div>
+            <div class="rd-title">AI Portföy Risk Doktoru</div>
+            <div class="rd-sub">${positions.length} açık pozisyon · Canlı sermaye ve stop analizi</div>
+          </div>
+        </div>
+        <span class="rd-badge" style="--rd-col:${col}">${badge}</span>
+      </div>
+      <div class="rd-list">
+        ${notes.map(([cls, txt]) => `<div class="rd-item ${cls}">${txt}</div>`).join("")}
+      </div>`;
+  }
+
+  window._sendAiPlanToPaper = (sym, stop, target, verdict) => {
+    const cleanSym = String(sym || "").toUpperCase();
+    switchView("portfolio");
+    if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
+    state.paperOrderSide = "BUY";
+    state.paperOrderType = "MARKET";
+    const symInp = document.getElementById("paperOrderSym");
+    if (symInp) symInp.value = cleanSym;
+    const slInp = document.getElementById("paperOrderSlPrice");
+    if (slInp && stop > 0) slInp.value = Number(stop) < 1 ? Number(stop).toFixed(5) : Number(stop).toFixed(3);
+    const tpInp = document.getElementById("paperOrderTpPrice");
+    if (tpInp && target > 0) tpInp.value = Number(target) < 1 ? Number(target).toFixed(5) : Number(target).toFixed(3);
+    if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(true);
+    if (typeof updateRiskShieldUI === "function") updateRiskShieldUI();
+    showToast(`${cleanSym} AI planı (${verdict}) sanal alım biletine aktarıldı.`);
+  };
+
   function renderPaperTrading(d, syncForm = true) {
     if (!d || !d.config || !d.kpis) return;
     state.paperSummary = d;
@@ -1820,6 +2155,7 @@
 
     if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(false);
     if (typeof updateRiskShieldUI === "function") updateRiskShieldUI();
+    renderRiskDoctor(d);
 
     function fmtQty(val) {
       if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -2268,7 +2604,7 @@
         if (st.data_version && st.data_version !== state.dataVersion) {
           state.dataVersion = st.data_version;
           const nowTs = Date.now();
-          const onMarketView = state.view === "markets" || state.view === "foreign";
+          const onMarketView = state.view === "markets";
           if (onMarketView) {
             await fetchSummaryStrip();
             state.lastBgStripAt = nowTs;
@@ -2278,7 +2614,6 @@
             }
             if (isUserInteracting()) return;
             if (state.view === "markets" && state.category !== "funds") await fetchAssets(true);
-            else if (state.view === "foreign") await fetchForeign();
           } else {
             // Başka sekmedeyken üst şerit / portföyü makul aralıkla güncelle, sunucuyu yorma
             if (state.view === "portfolio" && nowTs - state.lastBgPortfolioAt > 15000) {
@@ -2418,13 +2753,34 @@
   el.searchInput.addEventListener("input", (e) => { state.query = e.target.value; el.clearSearchBtn.classList.toggle("hidden", !state.query); clearTimeout(mDeb); mDeb = setTimeout(fetchAssets, 100); });
   el.clearSearchBtn.addEventListener("click", () => { state.query = ""; el.searchInput.value = ""; el.clearSearchBtn.classList.add("hidden"); fetchAssets(); });
 
-  el.foreignRegionBar.querySelectorAll(".filter-btn").forEach((b) => b.addEventListener("click", () => {
-    el.foreignRegionBar.querySelectorAll(".filter-btn").forEach((x) => x.classList.remove("active")); b.classList.add("active");
-    state.fCat = b.dataset.fcat; updateScopes(); fetchForeign();
-  }));
-  let fDeb = null;
-  el.foreignSearchInput.addEventListener("input", (e) => { state.fQuery = e.target.value; el.foreignClearBtn.classList.toggle("hidden", !state.fQuery); clearTimeout(fDeb); fDeb = setTimeout(fetchForeign, 100); });
-  el.foreignClearBtn.addEventListener("click", () => { state.fQuery = ""; el.foreignSearchInput.value = ""; el.foreignClearBtn.classList.add("hidden"); fetchForeign(); });
+  const mModeBox = document.getElementById("marketViewMode");
+  if (mModeBox) {
+    mModeBox.querySelectorAll(".mkt-mode-btn").forEach((b) => b.addEventListener("click", () => {
+      mModeBox.querySelectorAll(".mkt-mode-btn").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      state.marketMode = b.dataset.mmode;
+      syncMarketFundsMode();
+      fetchAssets(true);
+    }));
+  }
+
+  if (el.calRegionChips) {
+    el.calRegionChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => {
+      el.calRegionChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active"));
+      c.classList.add("active");
+      state.calRegion = c.dataset.calr;
+      renderCalendar();
+    }));
+  }
+  ["convAmount", "convFrom", "convTo"].forEach((id) => {
+    const node = document.getElementById(id);
+    if (node) node.addEventListener("input", updateConverter);
+    if (node) node.addEventListener("change", updateConverter);
+  });
+  ["fibHigh", "fibLow"].forEach((id) => {
+    const node = document.getElementById(id);
+    if (node) node.addEventListener("input", updateFibCalc);
+  });
 
   let aDeb = null;
   el.analysisSearchInput.addEventListener("input", (e) => { state.aQuery = e.target.value; el.analysisClearBtn.classList.toggle("hidden", !state.aQuery); clearTimeout(aDeb); aDeb = setTimeout(fetchAnalysis, 100); });
@@ -3471,7 +3827,6 @@
       if (el.fundCompareModal) el.fundCompareModal.classList.add("hidden");
       if (state.view === "markets" && state.category === "funds" && state.fundQuery) { state.fundQuery = ""; el.fundsSearchInput.value = ""; el.fundsClearBtn.classList.add("hidden"); fetchFunds(); }
       else if (state.view === "markets" && state.query) { state.query = ""; el.searchInput.value = ""; el.clearSearchBtn.classList.add("hidden"); fetchAssets(); }
-      else if (state.view === "foreign" && state.fQuery) { state.fQuery = ""; el.foreignSearchInput.value = ""; el.foreignClearBtn.classList.add("hidden"); fetchForeign(); }
       else if (state.view === "analysis" && state.aQuery) { state.aQuery = ""; el.analysisSearchInput.value = ""; el.analysisClearBtn.classList.add("hidden"); fetchAnalysis(); }
     } else if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
       e.preventDefault();

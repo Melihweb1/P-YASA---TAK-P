@@ -1273,6 +1273,41 @@
         if (g) g.classList.toggle("hidden");
       });
     }
+    const aiPaperBtn = document.getElementById("aiSendToPaperBtn");
+    if (aiPaperBtn) {
+      aiPaperBtn.addEventListener("click", () => {
+        if (!st.aiPlan || !st.symbol) return;
+        if (typeof window._sendAiPlanToPaper === "function") {
+          window._sendAiPlanToPaper(st.symbol, st.aiPlan.stop, st.aiPlan.target, st.aiPlan.verdict);
+        }
+      });
+    }
+  }
+
+  function _gaugeSvg(title, rawScore, detail) {
+    const s = Math.max(0, Math.min(100, Math.round(rawScore)));
+    const angle = -90 + (s / 100) * 180; // -90 (Strong Sell) .. +90 (Strong Buy)
+    let lbl = "NÖTR", col = "#fcd535";
+    if (s >= 72) { lbl = "GÜÇLÜ AL"; col = "#0ecb81"; }
+    else if (s >= 56) { lbl = "AL"; col = "#34e09b"; }
+    else if (s <= 28) { lbl = "GÜÇLÜ SAT"; col = "#f6465d"; }
+    else if (s <= 44) { lbl = "SAT"; col = "#fb7185"; }
+    return `<div class="ai-gauge-card">
+      <div class="ai-g-title">${title}</div>
+      <svg viewBox="0 0 120 70" class="ai-g-svg" aria-label="${title}: ${lbl}">
+        <path d="M12 60 A48 48 0 0 1 108 60" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="9" stroke-linecap="round"/>
+        <path d="M12 60 A48 48 0 0 1 36 18.4" fill="none" stroke="#f6465d" stroke-width="8" stroke-linecap="round"/>
+        <path d="M36 18.4 A48 48 0 0 1 60 12" fill="none" stroke="#fb7185" stroke-width="8"/>
+        <path d="M60 12 A48 48 0 0 1 84 18.4" fill="none" stroke="#f0b90b" stroke-width="8"/>
+        <path d="M84 18.4 A48 48 0 0 1 108 60" fill="none" stroke="#0ecb81" stroke-width="8" stroke-linecap="round"/>
+        <g transform="translate(60,60) rotate(${angle.toFixed(1)})">
+          <line x1="0" y1="0" x2="0" y2="-38" stroke="#f8fafc" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="0" cy="0" r="4.2" fill="#f8fafc" stroke="#0a0c0f" stroke-width="1.5"/>
+        </g>
+      </svg>
+      <div class="ai-g-label" style="color:${col}">${lbl}</div>
+      <div class="ai-g-sub">${detail}</div>
+    </div>`;
   }
 
   function runAiChartAnalysis() {
@@ -1448,6 +1483,49 @@
       fill.style.background = fillCol;
       const upPct = ((target - price) / price * 100).toFixed(1);
       const dnPct = ((stop - price) / price * 100).toFixed(1);
+
+      // TradingView tarzı 3'lü Teknik Özet Kadranları (Osilatörler · AI Genel · Ortalamalar)
+      const gRow = document.getElementById("aiGaugeRow");
+      if (gRow) {
+        let osc = 50, oscVotes = [];
+        if (rsi != null) {
+          if (rsi >= 45 && rsi <= 66) { osc += 18; oscVotes.push("RSI ✓"); }
+          else if (rsi > 72) { osc -= 24; oscVotes.push("RSI şişkin"); }
+          else if (rsi < 32) { osc += 14; oscVotes.push("RSI ucuz"); }
+          else if (rsi < 45) { osc -= 12; oscVotes.push("RSI zayıf"); }
+        }
+        if (macdH != null) {
+          if (macdH > 0 && (macdPrev == null || macdH >= macdPrev)) { osc += 20; oscVotes.push("MACD ↑"); }
+          else if (macdH < 0 && (macdPrev == null || macdH <= macdPrev)) { osc -= 20; oscVotes.push("MACD ↓"); }
+          else { osc += macdH >= 0 ? 4 : -4; oscVotes.push("MACD yatay"); }
+        }
+        if (bbU != null && bbL != null) {
+          if (price >= bbU * 0.995) osc -= 14;
+          else if (price <= bbL * 1.01) osc += 12;
+        }
+        let ma = 50, maVotes = [];
+        if (stDir === 1) { ma += 24; maVotes.push("ST AL"); }
+        else if (stDir === -1) { ma -= 24; maVotes.push("ST SAT"); }
+        if (ema20 != null) {
+          if (price > ema20) { ma += 18; maVotes.push("EMA20↑"); }
+          else { ma -= 18; maVotes.push("EMA20↓"); }
+        }
+        if (vwap != null) {
+          if (price >= vwap) { ma += 10; maVotes.push("VWAP↑"); }
+          else { ma -= 10; maVotes.push("VWAP↓"); }
+        }
+        gRow.innerHTML =
+          _gaugeSvg("Osilatörler", osc, oscVotes.slice(0, 2).join(" · ") || "RSI / MACD") +
+          _gaugeSvg("AI Genel Özet", score, `${score} / 100 · 6 gösterge`) +
+          _gaugeSvg("Ortalamalar & Trend", ma, maVotes.slice(0, 2).join(" · ") || "EMA / ST");
+      }
+
+      const paperBtn = document.getElementById("aiSendToPaperBtn");
+      if (paperBtn) {
+        const isCoin = st.asset && (st.asset.primary_category === "coin" || (st.asset.categories || []).includes("coin"));
+        paperBtn.classList.toggle("hidden", !isCoin);
+      }
+
       lvls.innerHTML = [
         ["AI Destek", fmtAxis(support, curr), "#34e09b"],
         ["AI Hedef", `${fmtAxis(target, curr)} (+%${upPct})`, "#0ecb81"],

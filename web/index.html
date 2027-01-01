@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=67" />
+  <link rel="stylesheet" href="/styles.css?v=68" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -69,6 +69,9 @@
       <!-- Günün En Çok Yükselen / Düşen Şeridi -->
       <div class="movers-bar" id="moversBar"></div>
 
+      <!-- AI Piyasa Nabzı & Genişlik (TradingView + Investing + Binance Sentezi) -->
+      <div class="pulse-bar" id="aiMarketPulseBar"></div>
+
       <div class="controls-card">
         <div class="search-row search-row-hero" id="marketSearchRow">
           <div class="search-box search-box-hero">
@@ -76,6 +79,10 @@
             <span class="scope-badge" id="scopeBadge">Tümü</span>
             <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Hisse, coin veya fon ara (örn: THYAO, BTC, MAC, AFT)…" />
             <button class="clear-btn hidden" id="clearSearchBtn" type="button">✕</button>
+          </div>
+          <div class="mkt-mode-switch" id="marketViewMode" role="group" aria-label="Görünüm modu">
+            <button type="button" class="mkt-mode-btn active" data-mmode="table" title="Tablo görünümü">≡ Tablo</button>
+            <button type="button" class="mkt-mode-btn" data-mmode="heatmap" title="TradingView tarzı ısı haritası">▦ Isı Haritası</button>
           </div>
           <span class="result-meta" id="resultCountText">—</span>
         </div>
@@ -138,11 +145,28 @@
         </div>
       </div>
 
+      <div class="table-card hidden" id="marketHeatmapCard">
+        <div class="heatmap-head">
+          <div>
+            <strong>Canlı Piyasa Isı Haritası</strong>
+            <span id="heatmapMeta">Yeşil: yükselen · Kırmızı: düşen · Kutuya tıklayınca grafik açılır</span>
+          </div>
+          <div class="hm-legend">
+            <span class="hm-lg dn3">≤ -3%</span>
+            <span class="hm-lg dn1">-1%</span>
+            <span class="hm-lg flat">0%</span>
+            <span class="hm-lg up1">+1%</span>
+            <span class="hm-lg up3">≥ +3%</span>
+          </div>
+        </div>
+        <div class="heatmap-body" id="marketHeatmapBody"></div>
+      </div>
+
       <div class="table-card hidden" id="unifiedFundsCard" style="margin-top:14px">
         <div class="unified-funds-head">
           <div>
             <strong>TEFAS Yatırım Fonları</strong>
-            <span id="unifiedFundsMeta">975 fon</span>
+            <span id="unifiedFundsMeta">TEFAS</span>
           </div>
           <div class="btn-row">
             <button type="button" class="ghost-btn" id="openFundCompareBtn2" style="padding:5px 11px;font-size:11.5px">⇄ Karşılaştır</button>
@@ -191,57 +215,6 @@
         </div>
         <div class="hidden" id="fundsMoreWrap" style="padding:12px;text-align:center;border-top:1px solid var(--line)">
           <button type="button" class="ghost-btn" id="fundsMoreBtn">Daha Fazla Göster</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- ============ 2) YABANCI BORSA ============ -->
-    <section class="view-pane hidden" id="view-foreign">
-      <div class="section-head">
-        <div>
-          <h2>Yabancı Borsalar</h2>
-          <p>ABD, Avrupa ve Asya endeksleri ile lider küresel hisseler</p>
-        </div>
-      </div>
-
-      <div class="summary-strip" id="foreignSummaryStrip"></div>
-
-      <div class="controls-card">
-        <div class="filter-bar" id="foreignRegionBar">
-          <button type="button" class="filter-btn active" data-fcat="yabanci">Tümü</button>
-          <button type="button" class="filter-btn" data-fcat="yb_endeks">Endeksler</button>
-          <button type="button" class="filter-btn" data-fcat="yb_abd">ABD</button>
-          <button type="button" class="filter-btn" data-fcat="yb_avrupa">Avrupa</button>
-          <button type="button" class="filter-btn" data-fcat="yb_asya">Asya</button>
-        </div>
-        <div class="search-row">
-          <div class="search-box">
-            <span class="search-icon">⌕</span>
-            <span class="scope-badge" id="foreignScopeBadge">Yabancı Tümü</span>
-            <input type="text" id="foreignSearchInput" autocomplete="off" spellcheck="false" placeholder="Yabancı borsalarda ara (örn: Nvidia, ASML, Toyota)…" />
-            <button class="clear-btn hidden" id="foreignClearBtn" type="button">✕</button>
-          </div>
-          <span class="result-meta" id="foreignCountText">—</span>
-        </div>
-      </div>
-
-      <div class="table-card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th class="col-fav">★</th>
-                <th>Varlık / Borsa</th>
-                <th class="num">Fiyat</th>
-                <th class="num hide-sm">TRY</th>
-                <th class="num">Değişim</th>
-                <th class="num hide-md">Gün İçi</th>
-                <th class="col-spark hide-md">Trend</th>
-                <th class="col-action"></th>
-              </tr>
-            </thead>
-            <tbody id="foreignTbody"></tbody>
-          </table>
         </div>
       </div>
     </section>
@@ -437,7 +410,8 @@
         <div class="ai-verdict-box ai-verdict-top hidden" id="aiVerdictBox">
           <div class="ai-v-head">
             <span class="ai-v-tag">AI ANALİZ SONUCU</span>
-            <div style="display:flex;align-items:center;gap:6px">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <button type="button" class="ai-v-paper-btn" id="aiSendToPaperBtn" title="Bu varlığı AI Stop ve Hedef değerleriyle Sanal Hesapta dene">Sanal Hesapta Dene →</button>
               <button type="button" class="ai-v-clear" id="aiGuideToggleBtn">Neye göre?</button>
               <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="AI çizgilerini temizle">Kapat</button>
             </div>
@@ -449,6 +423,7 @@
             </div>
             <p class="ai-v-plain" id="aiVerdictPlain">—</p>
           </div>
+          <div class="ai-gauges-row" id="aiGaugeRow"></div>
           <div class="score-track" style="margin:6px 0 9px"><div id="aiScoreFill" class="score-fill"></div></div>
           <div class="ai-v-levels ai-v-levels-4" id="aiVerdictLevels"></div>
           <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
@@ -767,6 +742,9 @@
             </div>
           </div>
 
+          <!-- AI Portföy Risk Doktoru (Eşi ve benzeri olmayan anlık risk teşhisi) -->
+          <div class="risk-doctor-card" id="paperRiskDoctor"></div>
+
           <div>
             <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
             <div id="paperPositionsCards" class="pos-cards-grid"></div>
@@ -1005,14 +983,64 @@
         </div>
       </div>
 
+      <!-- AI Günlük Piyasa Brifingi -->
+      <div class="ai-brief-card" id="aiDailyBriefCard"></div>
+
       <div class="news-layout">
         <div class="panel-card">
           <div class="panel-title">Son Başlıklar</div>
           <div class="news-list" id="newsList"></div>
         </div>
-        <aside class="panel-card">
-          <div class="panel-title">Makro Kontrol Noktaları</div>
-          <div class="calendar-list" id="calendarList"></div>
+        <aside style="display:flex;flex-direction:column;gap:14px">
+          <div class="panel-card">
+            <div class="panel-title-row">
+              <div class="panel-title" style="margin-bottom:0">Ekonomik Takvim</div>
+              <div class="seg-chips" id="calRegionChips">
+                <button type="button" class="sig-chip active" data-calr="all">Tümü</button>
+                <button type="button" class="sig-chip" data-calr="tr">TR</button>
+                <button type="button" class="sig-chip" data-calr="global">ABD</button>
+                <button type="button" class="sig-chip" data-calr="coin">Kripto</button>
+              </div>
+            </div>
+            <div class="calendar-list" id="calendarList" style="margin-top:10px"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-title">Hızlı Araçlar</div>
+            <div class="tool-block">
+              <div class="tool-sub-title">Canlı Döviz &amp; Altın Çevirici</div>
+              <div class="conv-grid">
+                <input type="number" id="convAmount" class="tv-select" value="1000" min="0" step="any" aria-label="Tutar" />
+                <select id="convFrom" class="tv-select" aria-label="Kaynak para birimi">
+                  <option value="TRY">TRY (₺)</option>
+                  <option value="USD" selected>USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="CHF">CHF (Fr)</option>
+                  <option value="GAU">Gram Altın</option>
+                </select>
+                <span class="conv-arrow">→</span>
+                <select id="convTo" class="tv-select" aria-label="Hedef para birimi">
+                  <option value="TRY" selected>TRY (₺)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="CHF">CHF (Fr)</option>
+                  <option value="GAU">Gram Altın</option>
+                </select>
+              </div>
+              <div class="conv-result" id="convResult">—</div>
+            </div>
+
+            <div class="tool-block" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+              <div class="tool-sub-title">Fibonacci Seviye Hesaplayıcı</div>
+              <div class="fib-inputs">
+                <input type="number" id="fibHigh" class="tv-select" placeholder="Tepe fiyat" step="any" aria-label="Tepe fiyat" />
+                <input type="number" id="fibLow" class="tv-select" placeholder="Dip fiyat" step="any" aria-label="Dip fiyat" />
+              </div>
+              <div class="fib-grid" id="fibResult"><span style="font-size:11.5px;color:var(--text-dim)">Tepe ve dip gir → destek / direnç seviyeleri anında çıksın.</span></div>
+            </div>
+          </div>
         </aside>
       </div>
     </section>
@@ -1491,7 +1519,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=67"></script>
-  <script src="/app.js?v=67"></script>
+  <script src="/chart_studio.js?v=68"></script>
+  <script src="/app.js?v=68"></script>
 </body>
 </html>
