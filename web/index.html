@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=38" />
+  <link rel="stylesheet" href="/styles.css?v=39" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -881,7 +881,10 @@
 
       <!-- Aile / Arkadaş Hesapları (Sadece Admin) -->
       <div class="panel-card hidden" id="adminUsersCard" style="margin-top:12px">
-        <div class="panel-title">Sevdiklerin İçin Kullanıcı Yönetimi (Herkese Özel Portföy &amp; Alarmlar)</div>
+        <div class="panel-title-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+          <div class="panel-title" style="margin:0">Sevdiklerin İçin Kullanıcı Yönetimi (Herkese Özel Portföy &amp; Alarmlar)</div>
+          <span class="scope-badge" id="usersOnlineBadge">—</span>
+        </div>
         <form id="addUserForm" class="bt-controls" style="margin-bottom:10px">
           <input type="text" id="newUserName" class="tv-select" placeholder="Kullanıcı adı (örn: anne, ahmet)" required />
           <input type="password" id="newUserPw" class="tv-select" placeholder="Güçlü şifre (10+ karakter)" required />
@@ -889,7 +892,7 @@
         </form>
         <div class="table-wrap">
           <table class="data-table">
-            <thead><tr><th>Kullanıcı</th><th>Yetki</th><th>2FA</th><th class="col-action"></th></tr></thead>
+            <thead><tr><th>Kullanıcı</th><th>Durum</th><th>Son Görülme / Cihaz</th><th>Yetki</th><th>2FA</th><th class="col-action"></th></tr></thead>
             <tbody id="usersTbody"></tbody>
           </table>
         </div>
@@ -1095,7 +1098,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=38"></script>
-  <script src="/app.js?v=38"></script>
+  <script src="/chart_studio.js?v=39"></script>
+  <script src="/app.js?v=39"></script>
 </body>
 </html>

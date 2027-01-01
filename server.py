@@ -65,6 +65,7 @@ from db import (
     save_settings,
     set_user_totp,
     sync_catalog,
+    touch_session,
     upsert_fund,
     upsert_funds_bulk_meta,
 )
@@ -470,6 +471,11 @@ def _cached_get_session(tok_hash: str) -> dict | None:
         if hit and hit[1] > now:
             return hit[0]
     sess = get_valid_session(tok_hash)
+    if sess:
+        try:
+            touch_session(tok_hash)
+        except Exception:
+            pass
     with _CACHE_LOCK:
         if len(_AUTH_SESSION_CACHE) > 256:
             _AUTH_SESSION_CACHE.clear()

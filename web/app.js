@@ -864,18 +864,54 @@
       </tr>`).join("") || `<tr><td colspan="4" class="table-message">Henüz kayıt yok.</td></tr>`;
   }
 
+  function fmtRelativeTr(iso) {
+    if (!iso) return "Henüz giriş yapmadı";
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return "—";
+    const sec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
+    if (sec < 60) return "Şimdi aktif";
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} dk önce`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr} sa önce`;
+    const day = Math.floor(hr / 24);
+    if (day === 1) return "Dün";
+    if (day < 7) return `${day} gün önce`;
+    return dt.toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  }
+
   async function fetchAdminUsers() {
     if (!el.usersTbody) return;
-    const res = await fetch("/api/admin/users");
+    const res = await fetch("/api/admin/users", { cache: "no-store" });
     if (!res.ok) return;
     const d = await res.json();
-    el.usersTbody.innerHTML = (d.items || []).map((u) => `
+    const items = d.items || [];
+    const onlineCnt = items.filter((u) => u.is_online).length;
+    const sessionCnt = items.filter((u) => u.has_active_session).length;
+    const badge = document.getElementById("usersOnlineBadge");
+    if (badge) {
+      badge.textContent = onlineCnt > 0
+        ? `${onlineCnt} aktif · ${sessionCnt} oturum açık · ${items.length} kayıtlı`
+        : `${sessionCnt} oturum açık · ${items.length} kayıtlı`;
+    }
+    el.usersTbody.innerHTML = items.map((u) => {
+      let pCls = "offline";
+      let pTxt = "Çevrimdışı";
+      if (u.is_online) { pCls = "online"; pTxt = "Aktif"; }
+      else if (u.has_active_session) { pCls = "idle"; pTxt = "Oturum Açık"; }
+      const devNote = u.active_sessions > 1
+        ? `${u.active_sessions} cihaz${u.last_device ? ` · ${esc(u.last_device)}` : ""}`
+        : (u.last_device ? esc(u.last_device) : "");
+      return `
       <tr>
         <td><strong>${esc(u.username)}</strong></td>
+        <td><span class="presence-badge ${pCls}"><span class="p-dot"></span>${pTxt}</span></td>
+        <td class="user-seen-cell">${esc(fmtRelativeTr(u.last_seen_at))}${devNote ? `<small>${devNote}</small>` : ""}</td>
         <td><span class="signal-badge ${u.role === "admin" ? "positive" : "neutral"}">${u.role === "admin" ? "Yönetici" : "Kullanıcı"}</span></td>
         <td>${u.totp_enabled ? "Aktif" : "Kapalı"}</td>
         <td class="col-action">${u.role === "admin" ? "" : `<button type="button" class="ghost-btn danger" data-del-u="${esc(u.username)}">Sil</button>`}</td>
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
     el.usersTbody.querySelectorAll("[data-del-u]").forEach((b) => b.addEventListener("click", async () => {
       await fetch(`/api/admin/users/${encodeURIComponent(b.dataset.delU)}`, { method: "DELETE" });
       showToast("Kullanıcı silindi.");
@@ -2780,6 +2816,11 @@
     await fetchAssets(true);
     fetchDataHealth(false);
     setInterval(() => fetchDataHealth(false), 60000);
+    setInterval(() => {
+      if (state.view === "alarms" && el.adminUsersCard && !el.adminUsersCard.classList.contains("hidden")) {
+        fetchAdminUsers();
+      }
+    }, 15000);
     startLiveLoops();
   }
   init().catch((err) => showToast(`Başlatma hatası: ${err.message}`));

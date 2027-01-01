@@ -231,6 +231,46 @@ html, body {
 .perf-stat strong { display: block; font-size: 12.5px; margin-top: 2px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Veri Sağlığı Modal */
+/* Kullanıcı Çevrimiçi / Oturum Rozeti */
+.presence-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  border: 1px solid var(--line-strong);
+  background: rgba(148,163,184,0.08);
+  color: var(--text-dim);
+}
+.presence-badge .p-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  flex-shrink: 0;
+}
+.presence-badge.online {
+  background: rgba(38,166,154,0.14);
+  border-color: rgba(38,166,154,0.45);
+  color: #5eead4;
+}
+.presence-badge.online .p-dot {
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(38,166,154,0.9);
+  animation: pulse 1.6s infinite ease-in-out;
+}
+.presence-badge.idle {
+  background: rgba(245,158,11,0.12);
+  border-color: rgba(245,158,11,0.4);
+  color: #fcd34d;
+}
+.presence-badge.idle .p-dot { background: var(--amber); }
+.user-seen-cell { font-size: 11.5px; color: var(--text-muted); line-height: 1.3; }
+.user-seen-cell small { display: block; font-size: 10.5px; color: var(--text-dim); }
+
 .dh-body { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 2px; }
 .dh-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .dh-card { padding: 10px 12px; background: #0d111a; border: 1px solid var(--line); border-radius: 9px; }

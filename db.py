@@ -268,6 +268,7 @@ def init_db() -> None:
                 ip TEXT,
                 user_agent TEXT,
                 created_at TEXT NOT NULL,
+                last_seen_at TEXT,
                 expires_at TEXT NOT NULL
             );
 
@@ -369,6 +370,11 @@ def init_db() -> None:
             conn.execute("ALTER TABLE auth_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0;")
         if "role" not in ucols:
             conn.execute("ALTER TABLE auth_users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin';")
+
+        # Eski auth_sessions tablosunda last_seen_at sütunu yoksa ekle
+        scols = [r["name"] for r in conn.execute("PRAGMA table_info(auth_sessions)").fetchall()]
+        if "last_seen_at" not in scols:
+            conn.execute("ALTER TABLE auth_sessions ADD COLUMN last_seen_at TEXT;")
 
         # Eski portfolio_positions ve alarms tablolarına owner sütunu ekle
         pcols = [r["name"] for r in conn.execute("PRAGMA table_info(portfolio_positions)").fetchall()]
@@ -1290,12 +1296,104 @@ def create_or_update_auth_user(username: str, password_hash: str, role: str = "a
         )
 
 
+def _parse_device_label(ua: str) -> str:
+    s = (ua or "").lower()
+    if not s:
+        return "Bilinmeyen cihaz"
+    if "iphone" in s or "ipad" in s:
+        os_name = "iPhone/iPad"
+    elif "android" in s:
+        os_name = "Android"
+    elif "windows" in s:
+        os_name = "Windows"
+    elif "macintosh" in s or "mac os" in s:
+        os_name = "Mac"
+    elif "linux" in s:
+        os_name = "Linux"
+    else:
+        os_name = "Cihaz"
+    if "edg/" in s:
+        br = "Edge"
+    elif "chrome/" in s and "edg/" not in s:
+        br = "Chrome"
+    elif "safari/" in s and "chrome/" not in s:
+        br = "Safari"
+    elif "firefox/" in s:
+        br = "Firefox"
+    else:
+        br = ""
+    return f"{os_name} ({br})" if br else os_name
+
+
+def _parse_iso_dt(val: str | None) -> datetime | None:
+    if not val:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
 def list_auth_users() -> list[dict]:
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat(timespec="seconds")
+    online_window_sec = 300  # son 5 dk içinde istek yaptıysa "Aktif"
     with get_conn() as conn:
-        rows = conn.execute(
+        user_rows = conn.execute(
             "SELECT username, role, totp_enabled, created_at, updated_at FROM auth_users ORDER BY role ASC, username ASC"
         ).fetchall()
-    return [dict(r) for r in rows]
+        sess_rows = conn.execute(
+            "SELECT username, ip, user_agent, created_at, last_seen_at, expires_at FROM auth_sessions WHERE expires_at > ?",
+            (now_iso,),
+        ).fetchall()
+        log_rows = conn.execute(
+            """
+            SELECT username, MAX(created_at) AS last_login_at
+            FROM auth_audit_log
+            WHERE event = 'login' AND status = 'ok'
+            GROUP BY username
+            """
+        ).fetchall()
+
+    sess_by_user: dict[str, list[dict]] = {}
+    for s in sess_rows:
+        u = str(s["username"] or "").strip().lower()
+        sess_by_user.setdefault(u, []).append(dict(s))
+    last_login_map = {str(r["username"] or "").strip().lower(): r["last_login_at"] for r in log_rows}
+
+    out = []
+    for r in user_rows:
+        item = dict(r)
+        uname = str(item["username"] or "").strip().lower()
+        active = sess_by_user.get(uname, [])
+        best_seen_dt = None
+        best_seen_iso = None
+        best_ua = ""
+        for s in active:
+            cand_iso = s.get("last_seen_at") or s.get("created_at")
+            cand_dt = _parse_iso_dt(cand_iso)
+            if cand_dt and (best_seen_dt is None or cand_dt > best_seen_dt):
+                best_seen_dt = cand_dt
+                best_seen_iso = cand_dt.astimezone(timezone.utc).isoformat(timespec="seconds")
+                best_ua = s.get("user_agent") or ""
+        last_login_iso = last_login_map.get(uname)
+        if not best_seen_iso and last_login_iso:
+            best_seen_iso = last_login_iso
+            best_seen_dt = _parse_iso_dt(last_login_iso)
+
+        is_online = False
+        if active and best_seen_dt:
+            is_online = (now_dt - best_seen_dt).total_seconds() <= online_window_sec
+
+        item["is_online"] = is_online
+        item["has_active_session"] = len(active) > 0
+        item["active_sessions"] = len(active)
+        item["last_seen_at"] = best_seen_iso
+        item["last_login_at"] = last_login_iso
+        item["last_device"] = _parse_device_label(best_ua) if active else ""
+        out.append(item)
+    return out
 
 
 def delete_auth_user(username: str) -> bool:
@@ -1325,10 +1423,21 @@ def save_session(token_hash: str, username: str, ip: str, user_agent: str, expir
         conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso,))
         conn.execute(
             """
-            INSERT INTO auth_sessions (token_hash, username, ip, user_agent, created_at, expires_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO auth_sessions (token_hash, username, ip, user_agent, created_at, last_seen_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (token_hash, username, ip[:64], (user_agent or "")[:180], now_iso, expires_at),
+            (token_hash, username, ip[:64], (user_agent or "")[:180], now_iso, now_iso, expires_at),
+        )
+
+
+def touch_session(token_hash: str) -> None:
+    if not token_hash:
+        return
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ?",
+            (now_iso, token_hash),
         )
 
 
