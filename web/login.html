@@ -236,10 +236,39 @@
       color: #fff;
     }
     .card-sub {
-      margin: 5px 0 22px;
+      margin: 5px 0 18px;
       text-align: center;
       font-size: 12.6px;
       color: var(--muted);
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      padding: 4px;
+      margin-bottom: 16px;
+      background: #090c13;
+      border: 1px solid var(--line-strong);
+      border-radius: 10px;
+    }
+    .auth-tab {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 12.6px;
+      font-weight: 700;
+      padding: 8px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.14s, color 0.14s;
+    }
+    .auth-tab:hover { color: #f8fafc; }
+    .auth-tab.active {
+      background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+      color: #fff;
+      box-shadow: 0 3px 12px rgba(37, 99, 235, 0.35);
     }
 
     .err-box {
@@ -481,13 +510,18 @@
         <h1 class="card-title" id="cardTitle">Yükleniyor…</h1>
         <p class="card-sub" id="cardSub">Güvenlik durumu kontrol ediliyor</p>
 
+        <div class="auth-tabs hidden" id="authTabs" role="tablist">
+          <button type="button" class="auth-tab active" id="tabLoginBtn" data-mode="login">Giriş Yap</button>
+          <button type="button" class="auth-tab" id="tabRegisterBtn" data-mode="register">Hesap Oluştur</button>
+        </div>
+
         <div class="err-box" id="errBox" role="alert"></div>
 
         <form id="authForm" class="hidden" autocomplete="on">
           <div class="field">
             <label for="usernameInput">Kullanıcı Adı</label>
             <div class="input-wrap">
-              <input type="text" id="usernameInput" class="no-icon" value="admin" autocomplete="username" required />
+              <input type="text" id="usernameInput" class="no-icon" placeholder="Kullanıcı adın" autocomplete="username" required />
             </div>
           </div>
 
@@ -571,8 +605,12 @@
       const submitLabel = document.getElementById("submitLabel");
       const errBox = document.getElementById("errBox");
       const showcaseClock = document.getElementById("showcaseClock");
+      const authTabs = document.getElementById("authTabs");
+      const tabLoginBtn = document.getElementById("tabLoginBtn");
+      const tabRegisterBtn = document.getElementById("tabRegisterBtn");
 
       let mode = "login";
+      let isConfigured = true;
 
       // Canlı vitrin saati
       function tickClock() {
@@ -622,7 +660,7 @@
       }
 
       function updateStrength() {
-        if (mode !== "setup") return;
+        if (mode !== "setup" && mode !== "register") return;
         const p = passwordInput.value;
         const hasLen = p.length >= 10;
         const hasCase = /[a-z]/.test(p) && /[A-Z]/.test(p);
@@ -658,6 +696,54 @@
         submitLabel.innerHTML = busy ? `<span class="spinner"></span> ${text}` : text;
       }
 
+      function applyMode(nextMode) {
+        mode = nextMode;
+        clearErr();
+        if (totpWrap) totpWrap.classList.add("hidden");
+        if (tabLoginBtn) tabLoginBtn.classList.toggle("active", mode === "login");
+        if (tabRegisterBtn) tabRegisterBtn.classList.toggle("active", mode === "register");
+
+        if (mode === "setup") {
+          authTabs.classList.add("hidden");
+          cardTitle.textContent = "Terminal Kurulumu";
+          cardSub.textContent = "Kişisel güçlü şifreni belirleyip sistemi kilitle";
+          submitLabel.textContent = "Şifrele ve Başlat";
+          confirmWrap.classList.remove("hidden");
+          strengthBox.classList.remove("hidden");
+          usernameInput.placeholder = "admin";
+          passwordInput.autocomplete = "new-password";
+          passwordInput.placeholder = "Örn: Piyasa!2026Guclu";
+          confirmInput.required = true;
+          updateStrength();
+        } else if (mode === "register") {
+          authTabs.classList.remove("hidden");
+          cardTitle.textContent = "Hesap Oluştur";
+          cardSub.textContent = "Kendi özel portföyün, alarmların ve 100.000 ₺ sanal hesabın hazır olur";
+          submitLabel.textContent = "Hesap Oluştur & Giriş Yap";
+          confirmWrap.classList.remove("hidden");
+          strengthBox.classList.remove("hidden");
+          usernameInput.placeholder = "örn: ahmet, zeynep";
+          passwordInput.autocomplete = "new-password";
+          passwordInput.placeholder = "Örn: Piyasa!2027";
+          confirmInput.required = true;
+          updateStrength();
+        } else {
+          authTabs.classList.remove("hidden");
+          cardTitle.textContent = "Tekrar Hoş Geldin";
+          cardSub.textContent = "Devam etmek için kullanıcı adı ve şifreni gir";
+          submitLabel.textContent = "Giriş Yap";
+          confirmWrap.classList.add("hidden");
+          strengthBox.classList.add("hidden");
+          usernameInput.placeholder = "Kullanıcı adın";
+          passwordInput.autocomplete = "current-password";
+          passwordInput.placeholder = "••••••••••";
+          confirmInput.required = false;
+        }
+      }
+
+      if (tabLoginBtn) tabLoginBtn.addEventListener("click", () => { applyMode("login"); usernameInput.focus(); });
+      if (tabRegisterBtn) tabRegisterBtn.addEventListener("click", () => { applyMode("register"); usernameInput.focus(); });
+
       async function init() {
         try {
           const res = await fetch("/api/auth/status", { cache: "no-store" });
@@ -666,24 +752,10 @@
             window.location.replace("/");
             return;
           }
-          if (!d.configured) {
-            mode = "setup";
-            cardTitle.textContent = "Terminal Kurulumu";
-            cardSub.textContent = "Kişisel güçlü şifreni belirleyip sistemi kilitle";
-            submitLabel.textContent = "Şifrele ve Başlat";
-            confirmWrap.classList.remove("hidden");
-            strengthBox.classList.remove("hidden");
-            passwordInput.autocomplete = "new-password";
-            passwordInput.placeholder = "Örn: Piyasa!2026Guclu";
-            updateStrength();
-          } else {
-            mode = "login";
-            cardTitle.textContent = "Tekrar Hoş Geldin";
-            cardSub.textContent = "Devam etmek için şifreni gir";
-            submitLabel.textContent = "Giriş Yap";
-          }
+          isConfigured = Boolean(d.configured);
+          applyMode(isConfigured ? "login" : "setup");
           authForm.classList.remove("hidden");
-          passwordInput.focus();
+          usernameInput.focus();
         } catch {
           showErr("Sunucuya bağlanılamadı.");
         }
@@ -692,19 +764,28 @@
       authForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         clearErr();
-        const username = usernameInput.value.trim();
+        const username = usernameInput.value.trim().toLowerCase();
         const password = passwordInput.value;
-        if (mode === "setup" && password !== confirmInput.value) {
-          showErr("Şifreler birbiriyle eşleşmiyor.");
+        const confirmPw = confirmInput.value;
+        if (mode === "register" && !/^[a-z0-9._-]{3,24}$/.test(username)) {
+          showErr("Kullanıcı adı 3–24 karakter olmalı (küçük harf, rakam, nokta, alt çizgi).");
+          usernameInput.focus();
           return;
         }
-        const idleText = mode === "setup" ? "Şifrele ve Başlat" : "Giriş Yap";
-        setLoading(true, mode === "setup" ? "Şifreleniyor…" : "Doğrulanıyor…");
+        if ((mode === "setup" || mode === "register") && password !== confirmPw) {
+          showErr("Şifreler birbiriyle eşleşmiyor.");
+          confirmInput.focus();
+          return;
+        }
+        const idleText = mode === "setup" ? "Şifrele ve Başlat" : (mode === "register" ? "Hesap Oluştur & Giriş Yap" : "Giriş Yap");
+        setLoading(true, mode === "setup" ? "Şifreleniyor…" : (mode === "register" ? "Hesap oluşturuluyor…" : "Doğrulanıyor…"));
         try {
-          const endpoint = mode === "setup" ? "/api/auth/setup" : "/api/auth/login";
+          const endpoint = mode === "setup" ? "/api/auth/setup" : (mode === "register" ? "/api/auth/register" : "/api/auth/login");
           const payload = mode === "setup"
             ? { username, password }
-            : { username, password, totp_code: totpInput ? totpInput.value.trim() : "" };
+            : (mode === "register"
+              ? { username, password, password_confirm: confirmPw }
+              : { username, password, totp_code: totpInput ? totpInput.value.trim() : "" });
           const res = await fetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-Requested-With": "PiyasaAnaliz" },

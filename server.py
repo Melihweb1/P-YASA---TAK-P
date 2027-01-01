@@ -77,6 +77,7 @@ from paper_trader import (
     _get_usd_try,
     cancel_paper_order,
     check_paper_orders_for_all_users,
+    ensure_paper_account,
     get_paper_chart_markers,
     get_paper_summary,
     manual_paper_buy,
@@ -1140,6 +1141,45 @@ class AppHandler(BaseHTTPRequestHandler):
                 raw_tok, tok_hash, exp = new_session_token()
                 save_session(tok_hash, username, ip, self.headers.get("User-Agent", ""), exp)
                 send_json(self, {"ok": True, "username": username}, extra_headers=[self._make_session_cookie(raw_tok)])
+            except Exception as exc:
+                send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        # Herkese açık yeni kullanıcı kaydı (yalnızca normal 'user' yetkisi!)
+        if parsed.path == "/api/auth/register":
+            lock_rem = check_lockout(ip)
+            if lock_rem > 0:
+                send_json(self, {"error": f"Çok fazla deneme. {lock_rem} saniye sonra tekrar deneyin."}, status=429)
+                return
+            try:
+                import re as _re
+                body = read_json_body(self)
+                username = str(body.get("username", "")).strip().lower()
+                password = str(body.get("password", ""))
+                password_confirm = str(body.get("password_confirm", password))
+                if not _re.fullmatch(r"[a-z0-9._-]{3,24}", username):
+                    send_json(self, {"error": "Kullanıcı adı 3–24 karakter olmalı (küçük harf, rakam, nokta, alt çizgi)."}, status=400)
+                    return
+                if password != password_confirm:
+                    send_json(self, {"error": "Şifreler birbiriyle eşleşmiyor."}, status=400)
+                    return
+                ok, msg = validate_password_strength(password)
+                if not ok:
+                    send_json(self, {"error": msg}, status=400)
+                    return
+                if get_auth_user(username):
+                    send_json(self, {"error": "Bu kullanıcı adı zaten alınmış. Başka bir ad dene."}, status=409)
+                    return
+                create_or_update_auth_user(username, hash_password(password), role="user")
+                try:
+                    ensure_paper_account(username)
+                except Exception:
+                    pass
+                _invalidate_auth_caches()
+                log_auth_event(username, ip, "register", "ok", "Yeni kullanıcı kaydı (user)")
+                raw_tok, tok_hash, exp = new_session_token()
+                save_session(tok_hash, username, ip, self.headers.get("User-Agent", ""), exp)
+                send_json(self, {"ok": True, "username": username, "role": "user"}, extra_headers=[self._make_session_cookie(raw_tok)])
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
