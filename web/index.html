@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=50" />
+  <link rel="stylesheet" href="/styles.css?v=51" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -567,6 +567,28 @@
 
           <div class="po-hint" id="paperOrderHint">Güncel canlı fiyattan hemen alım yapar (açık pozisyon varsa ortalamaya ekler).</div>
 
+          <!-- AI Risk Kalkanı & Pozisyon Boyutu Hesaplayıcı -->
+          <div class="risk-shield-box" id="riskShieldBox">
+            <div class="rs-head">
+              <div>
+                <strong>AI Risk Kalkanı</strong>
+                <span class="rs-sub">Önce burada risksiz dene, sonra kendi borsanda (Binance vb.) uygula</span>
+              </div>
+              <div class="rs-profiles" role="group" aria-label="Risk profili">
+                <button type="button" class="rs-prof-btn" data-riskpct="1">Muhafazakâr (%1)</button>
+                <button type="button" class="rs-prof-btn active" data-riskpct="2">Dengeli (%2)</button>
+                <button type="button" class="rs-prof-btn" data-riskpct="3">Agresif (%3)</button>
+              </div>
+            </div>
+            <div class="rs-metrics">
+              <div class="rs-metric"><span>Önerilen Maks. Tutar</span><strong class="mono" id="rsRecAmount">—</strong></div>
+              <div class="rs-metric"><span>Stop Olursa Maks. Zarar</span><strong class="mono" id="rsMaxLoss">—</strong></div>
+              <div class="rs-metric"><span>Portföy Yoğunluğu</span><strong class="mono" id="rsAllocPct">—</strong></div>
+              <button type="button" class="ghost-btn rs-apply-btn" id="rsApplyBtn">Tutarı Emire Yaz</button>
+            </div>
+            <div class="rs-warn hidden" id="rsWarnBox"></div>
+          </div>
+
           <form id="paperOrderForm" class="po-form" autocomplete="off">
             <div class="po-grid">
               <!-- Coin & Canlı Fiyat -->
@@ -710,6 +732,31 @@
               </table>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- Sanal Lig (Liderlik Tablosu — Herkesin 100.000 ₺ Deneme Hesabı) -->
+      <div class="panel-card" id="leaderboardCard" style="margin-bottom:16px">
+        <div class="po-head" style="margin-bottom:10px">
+          <div>
+            <div class="po-title">Sanal Lig — Risk Yönetimi Sıralaması</div>
+            <div style="font-size:11.4px;color:var(--text-dim);margin-top:2px">Yalnızca sanal deneme hesaplarının % getirisi görünür · Gerçek paranız hep kendi borsanızda kalır.</div>
+          </div>
+          <span class="scope-badge" id="lbCountBadge">—</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:48px">Sıra</th>
+                <th>Kullanıcı</th>
+                <th class="num">Getiri (%)</th>
+                <th class="num hide-sm">Kazanma</th>
+                <th class="num hide-sm">İşlem</th>
+              </tr>
+            </thead>
+            <tbody id="leaderboardTbody"><tr><td colspan="5" class="table-message">Yükleniyor…</td></tr></tbody>
+          </table>
         </div>
       </div>
 
@@ -1114,7 +1161,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=50"></script>
-  <script src="/app.js?v=50"></script>
+  <script src="/chart_studio.js?v=51"></script>
+  <script src="/app.js?v=51"></script>
 </body>
 </html>

@@ -1493,3 +1493,68 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
         "orders": orders,
         "trades": [dict(t) for t in trade_rows],
     }
+
+
+def get_paper_leaderboard(current_user: str = "") -> dict:
+    """Tüm kullanıcıların sanal 100.000 ₺ deneme hesaplarının gizlilik dostu % getiri sıralaması."""
+    usd_try = _get_usd_try()
+    with get_conn() as conn:
+        c_acc, c_pos, c_stats = run_queries(conn, [
+            ("SELECT owner, initial_cash, cash, timeframe FROM paper_accounts", ()),
+            ("SELECT owner, symbol, quantity, entry_price FROM paper_positions", ()),
+            (
+                """
+                SELECT owner,
+                       COUNT(*) AS closed_count,
+                       SUM(CASE WHEN realized_pnl > 0 THEN 1 ELSE 0 END) AS win_count
+                FROM paper_trades
+                WHERE side = 'SELL'
+                GROUP BY owner
+                """,
+                (),
+            ),
+        ])
+        acc_rows = c_acc.fetchall()
+        pos_rows = c_pos.fetchall()
+        stat_rows = c_stats.fetchall()
+
+    all_syms = sorted({str(p["symbol"]).upper().strip() for p in pos_rows if p["symbol"]})
+    live_prices, live_upd, _src = _get_live_coin_prices(all_syms, max_age_sec=8.0) if all_syms else ({}, None, None)
+
+    pos_val_by_owner: dict[str, float] = {}
+    pos_cnt_by_owner: dict[str, int] = {}
+    for p in pos_rows:
+        own = str(p["owner"] or "").strip().lower()
+        sym = str(p["symbol"] or "").upper().strip()
+        px = float(live_prices.get(sym) or p["entry_price"] or 0.0)
+        pos_val_by_owner[own] = pos_val_by_owner.get(own, 0.0) + (float(p["quantity"] or 0.0) * px * usd_try)
+        pos_cnt_by_owner[own] = pos_cnt_by_owner.get(own, 0) + 1
+
+    stat_by_owner = {str(s["owner"] or "").strip().lower(): s for s in stat_rows}
+
+    items = []
+    cur_me = (current_user or "").strip().lower()
+    for a in acc_rows:
+        own = str(a["owner"] or "").strip().lower()
+        init_c = float(a["initial_cash"] or 100000.0)
+        cash_c = float(a["cash"] or 0.0)
+        pos_v = pos_val_by_owner.get(own, 0.0)
+        eq = cash_c + pos_v
+        pct = ((eq - init_c) / init_c * 100.0) if init_c > 0 else 0.0
+        st = stat_by_owner.get(own)
+        closed_cnt = int(st["closed_count"] or 0) if st else 0
+        win_cnt = int(st["win_count"] or 0) if st else 0
+        items.append({
+            "username": own,
+            "is_me": (own == cur_me),
+            "net_pnl_pct": round(pct, 2),
+            "win_rate_pct": round((win_cnt / closed_cnt * 100.0), 1) if closed_cnt > 0 else 0.0,
+            "closed_trades": closed_cnt,
+            "open_positions": pos_cnt_by_owner.get(own, 0),
+        })
+
+    items.sort(key=lambda x: (x["net_pnl_pct"], x["win_rate_pct"], x["closed_trades"]), reverse=True)
+    for idx, it in enumerate(items, start=1):
+        it["rank"] = idx
+
+    return {"items": items, "updated_at": live_upd or _now_iso()}

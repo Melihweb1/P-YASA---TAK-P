@@ -306,7 +306,7 @@
     if (v === "foreign") fetchForeign();
     else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
-    else if (v === "portfolio") { fetchPaperTrading(); fetchPortfolio(); }
+    else if (v === "portfolio") { fetchPaperTrading(); fetchPortfolio(); fetchLeaderboard(); }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "users") { fetchAdminUsers(); }
     else if (v === "news") fetchNews();
@@ -926,6 +926,103 @@
         <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">${esc(l.ip || "—")}</td>
         <td><span class="signal-badge ${l.status === "ok" ? "buy_watch" : "caution"}">${esc(l.status)}</span></td>
       </tr>`).join("") || `<tr><td colspan="4" class="table-message">Henüz kayıt yok.</td></tr>`;
+  }
+
+  function updateRiskShieldUI() {
+    const box = document.getElementById("riskShieldBox");
+    if (!box) return;
+    const d = state.paperSummary;
+    const k = d?.kpis || {};
+    const cfg = d?.config || {};
+    const equity = Number(k.total_equity || cfg.initial_cash || 100000);
+    const cash = Number(k.cash ?? 100000);
+    const sym = (document.getElementById("paperOrderSym")?.value || "BTC").toUpperCase().trim();
+    const amt = Number(document.getElementById("paperOrderAmount")?.value || 0);
+    const customSl = Number(document.getElementById("paperOrderSlPrice")?.value || 0);
+    const livePx = Number(state.paperOrderLivePrice || 0);
+    const targetPx = Number(document.getElementById("paperOrderTargetPrice")?.value || 0);
+    const refPx = (state.paperOrderType && state.paperOrderType !== "MARKET" && targetPx > 0) ? targetPx : livePx;
+
+    let riskPct = 2;
+    try {
+      const sv = Number(localStorage.getItem("pt_risk_pct") || 2);
+      if ([1, 2, 3].includes(sv)) riskPct = sv;
+    } catch {}
+    const defaultSlPct = Math.max(0.5, Number(document.getElementById("paperSlPct")?.value || cfg.stop_loss_pct || 4));
+    let slDistPct = defaultSlPct;
+    if (customSl > 0 && refPx > 0 && customSl < refPx) {
+      slDistPct = ((refPx - customSl) / refPx) * 100;
+    }
+    const maxLossBudget = equity * (riskPct / 100);
+    const rawRec = slDistPct > 0 ? (maxLossBudget / (slDistPct / 100)) : equity * 0.15;
+    const recAmt = Math.max(0, Math.min(rawRec, equity * 0.35, cash > 0 ? cash : equity * 0.35));
+    const estLossAtAmt = amt * (slDistPct / 100);
+    const allocPct = equity > 0 ? (amt / equity) * 100 : 0;
+
+    const recEl = document.getElementById("rsRecAmount");
+    const lossEl = document.getElementById("rsMaxLoss");
+    const allocEl = document.getElementById("rsAllocPct");
+    const applyBtn = document.getElementById("rsApplyBtn");
+    const warnEl = document.getElementById("rsWarnBox");
+
+    if (recEl) recEl.textContent = recAmt >= 250 ? fmtTry(Math.round(recAmt)) : (cash < 250 ? "Nakit yok" : fmtTry(0));
+    if (lossEl) lossEl.textContent = `${fmtTry(Math.round(estLossAtAmt))} (Stop %${slDistPct.toFixed(1)})`;
+    if (allocEl) allocEl.textContent = `%${allocPct.toFixed(1)}`;
+    if (applyBtn) applyBtn.dataset.recAmount = String(Math.round(recAmt));
+
+    if (warnEl) {
+      warnEl.classList.remove("hidden", "ok", "warn", "danger");
+      const msgs = [];
+      let level = "ok";
+      if (state.paperOrderSide === "SELL") {
+        warnEl.classList.add("ok");
+        warnEl.textContent = "Satış emri: risk azaltma işlemi (kâr alma / zarar kes).";
+        return;
+      }
+      if (amt > cash) {
+        msgs.push(`Yetersiz nakit (${fmtTry(cash)} kullanılabilir).`);
+        level = "danger";
+      }
+      if (allocPct > 35) {
+        msgs.push(`Tek coine (${sym}) bütçenin %${allocPct.toFixed(0)}'ini yatırıyorsun — yüksek yoğunlaşma riski!`);
+        level = "danger";
+      }
+      if (estLossAtAmt > maxLossBudget * 1.05) {
+        msgs.push(`Stop olursan tahmini kayıp ${fmtTry(Math.round(estLossAtAmt))} — seçili %${riskPct} risk limitini (${fmtTry(Math.round(maxLossBudget))}) aşıyor.`);
+        if (level === "ok") level = "warn";
+      }
+      if (level === "ok") {
+        warnEl.classList.add("ok");
+        warnEl.textContent = `Risk Kalkanı temiz: %${riskPct} risk limitinin içinde (${sym} · Stop %${slDistPct.toFixed(1)}).`;
+      } else {
+        warnEl.classList.add(level);
+        warnEl.textContent = msgs.join(" · ");
+      }
+    }
+  }
+
+  async function fetchLeaderboard() {
+    const tbody = document.getElementById("leaderboardTbody");
+    const badge = document.getElementById("lbCountBadge");
+    if (!tbody) return;
+    try {
+      const res = await fetch("/api/paper/leaderboard", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const items = d.items || [];
+      if (badge) badge.textContent = `${items.length} yarışmacı`;
+      tbody.innerHTML = items.map((u) => {
+        const medal = u.rank === 1 ? "🥇" : (u.rank === 2 ? "🥈" : (u.rank === 3 ? "🥉" : `#${u.rank}`));
+        const cls = u.net_pnl_pct > 0.001 ? "up" : (u.net_pnl_pct < -0.001 ? "down" : "flat");
+        return `<tr class="${u.is_me ? "lb-me-row" : ""}">
+          <td><strong>${medal}</strong></td>
+          <td><strong>${esc(u.username)}</strong>${u.is_me ? ' <span class="cat-dot">SEN</span>' : ""}</td>
+          <td class="num"><span class="change-pill ${cls}">${fmtPct(u.net_pnl_pct)}</span></td>
+          <td class="num mono hide-sm">%${Number(u.win_rate_pct || 0).toFixed(0)}</td>
+          <td class="num mono hide-sm">${u.closed_trades} kapalı · ${u.open_positions} açık</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="5" class="table-message">Henüz sanal hesap yok.</td></tr>`;
+    } catch {}
   }
 
   function fmtRelativeTr(iso) {
@@ -1672,6 +1769,7 @@
     }
 
     if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(false);
+    if (typeof updateRiskShieldUI === "function") updateRiskShieldUI();
 
     function fmtQty(val) {
       if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
@@ -2731,10 +2829,42 @@
       }
     });
 
-    ["paperOrderSym", "paperOrderTargetPrice", "paperOrderAmount", "paperOrderSellPct"].forEach((id) => {
+    ["paperOrderSym", "paperOrderTargetPrice", "paperOrderAmount", "paperOrderSellPct", "paperOrderSlPrice", "paperSlPct"].forEach((id) => {
       const inp = document.getElementById(id);
-      if (inp) inp.addEventListener("input", () => updatePaperOrderTicketUI(id === "paperOrderSym"));
+      if (inp) inp.addEventListener("input", () => {
+        if (id !== "paperOrderSlPrice" && id !== "paperSlPct") updatePaperOrderTicketUI(id === "paperOrderSym");
+        updateRiskShieldUI();
+      });
     });
+
+    // AI Risk Kalkanı profil & tek-tık uygulama
+    let riskProfilePct = 2;
+    try {
+      const saved = Number(localStorage.getItem("pt_risk_pct") || 2);
+      if ([1, 2, 3].includes(saved)) riskProfilePct = saved;
+    } catch {}
+    document.querySelectorAll(".rs-prof-btn").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.riskpct) === riskProfilePct);
+      btn.addEventListener("click", () => {
+        riskProfilePct = Number(btn.dataset.riskpct) || 2;
+        try { localStorage.setItem("pt_risk_pct", String(riskProfilePct)); } catch {}
+        document.querySelectorAll(".rs-prof-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.riskpct) === riskProfilePct));
+        updateRiskShieldUI();
+      });
+    });
+    const rsApplyBtn = document.getElementById("rsApplyBtn");
+    if (rsApplyBtn) {
+      rsApplyBtn.addEventListener("click", () => {
+        const rec = Number(rsApplyBtn.dataset.recAmount || 0);
+        const amtEl = document.getElementById("paperOrderAmount");
+        if (rec > 0 && amtEl) {
+          amtEl.value = Math.round(rec / 100) * 100 || Math.round(rec);
+          updatePaperOrderTicketUI(false);
+          updateRiskShieldUI();
+          showToast(`Risk kalkanı tutarı yazıldı: ${fmtTry(amtEl.value)}`);
+        }
+      });
+    }
   }
 
   const paperOrderForm = document.getElementById("paperOrderForm");

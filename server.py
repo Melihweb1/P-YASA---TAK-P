@@ -79,6 +79,7 @@ from paper_trader import (
     check_paper_orders_for_all_users,
     ensure_paper_account,
     get_paper_chart_markers,
+    get_paper_leaderboard,
     get_paper_summary,
     manual_paper_buy,
     manual_paper_sell,
@@ -1039,6 +1040,16 @@ class AppHandler(BaseHTTPRequestHandler):
                 send_json(self, {"error": f"'{raw_code}' kodlu fon bulunamadı veya veri alınamadı."}, status=404)
                 return
             send_json(self, {"item": fund})
+            return
+
+        if path == "/api/paper/leaderboard":
+            cached_lb = _cache_get(("paper_leaderboard",))
+            if cached_lb is None:
+                cached_lb = get_paper_leaderboard(current_user=sess["username"])
+                _cache_set(("paper_leaderboard",), cached_lb, ttl_sec=20.0)
+            # Mark is_me per requester without mutating cached copy
+            items = [{**x, "is_me": (x["username"] == sess["username"])} for x in cached_lb["items"]]
+            send_json(self, {"items": items, "updated_at": cached_lb["updated_at"]})
             return
 
         if path == "/api/paper":
