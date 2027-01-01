@@ -463,8 +463,15 @@ def sync_catalog(catalog: list[dict]) -> None:
     with get_conn() as conn:
         if active_symbols:
             placeholders = ",".join("?" for _ in active_symbols)
-            conn.execute(f"DELETE FROM latest_prices WHERE symbol NOT IN ({placeholders})", active_symbols)
-            conn.execute(f"DELETE FROM assets WHERE symbol NOT IN ({placeholders})", active_symbols)
+            # Dinamik keşfedilen Binance coinlerini (source='binance') silme!
+            conn.execute(
+                f"DELETE FROM latest_prices WHERE symbol NOT IN ({placeholders}) AND symbol NOT IN (SELECT symbol FROM assets WHERE source = 'binance')",
+                active_symbols,
+            )
+            conn.execute(
+                f"DELETE FROM assets WHERE symbol NOT IN ({placeholders}) AND source != 'binance'",
+                active_symbols,
+            )
         conn.executemany(
             """
             INSERT INTO assets (

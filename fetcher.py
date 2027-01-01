@@ -24,6 +24,7 @@ from db import (
     get_conn,
     get_latest_price_value,
     init_db,
+    normalize_tr,
     query_assets,
     sync_catalog,
     update_live_price,
@@ -328,13 +329,36 @@ def _update_live_crypto_cache(results: dict[str, dict], source: str) -> None:
         _LIVE_CRYPTO_SOURCE = source
 
 
-def fetch_crypto_prices(with_klines: bool = True, extra_symbols: list[str] | None = None) -> tuple[dict[str, dict], list[str]]:
-    """Binance'ten toplu kripto verisi çeker; hata/engel olursa OKX ve CoinGecko'ya düşer."""
+def _is_valid_dynamic_usdt_base(base: str) -> bool:
+    """Stablecoin, fiat ve kaldıraçlı (UP/DOWN/BULL/BEAR) token'ları dinamik coin havuzundan eler."""
+    excluded = {
+        "USDC", "FDUSD", "TUSD", "USDP", "DAI", "EUR", "AEUR", "EURI", "USTC",
+        "BUSD", "USD1", "USDE", "RLUSD", "XUSD", "WBTC", "WETH", "WBETH", "STETH",
+        "USDS", "BFUSD", "PYUSD", "GBP", "TRY", "BRL", "JPY", "AUD", "ZAR", "NGN",
+    }
+    if not base or len(base) < 2 or len(base) > 12 or not base.isalnum():
+        return False
+    if base in excluded:
+        return False
+    for suf in ("UP", "DOWN", "BULL", "BEAR"):
+        if len(base) > len(suf) + 2 and base.endswith(suf) and base[:-len(suf)] in ("BTC", "ETH", "BNB", "ADA", "XRP", "SOL", "LINK", "DOT", "AVAX", "TRX", "LTC", "SXP"):
+            return False
+    return True
+
+
+def fetch_crypto_prices(
+    with_klines: bool = True,
+    extra_symbols: list[str] | None = None,
+    discover_top: int = 220,
+) -> tuple[dict[str, dict], list[str]]:
+    """Binance'ten toplu kripto verisi + dinamik en yüksek hacimli 220+ USDT paritesi çeker."""
     global _COINGECKO_LAST_TS
     results: dict[str, dict] = {}
     errors: list[str] = []
+    curated_names = {sym: name for sym, name, _pair, _aliases in COIN_LIST}
     pairs = {pair: sym for sym, _name, pair, _aliases in COIN_LIST}
-    all_wanted_syms = [sym for sym, _name, _pair, _aliases in COIN_LIST]
+    curated_syms = list(curated_names.keys())
+    all_wanted_syms = list(curated_syms)
     if extra_symbols:
         for raw_s in extra_symbols:
             s = (raw_s or "").upper().strip()
@@ -344,25 +368,44 @@ def fetch_crypto_prices(with_klines: bool = True, extra_symbols: list[str] | Non
 
     source_used = "Binance"
     try:
-        symbols_param = urllib.parse.quote(json.dumps(list(pairs.keys()), separators=(",", ":")))
-        try:
-            data = binance_get_json(f"/api/v3/ticker/24hr?symbols={symbols_param}", timeout=10)
-        except urllib.error.HTTPError as exc:
-            if exc.code == 400:
-                # Listedeki tek bir parite geçersizse tüm ticker'ları çekip yerelde filtrele
-                data = binance_get_json("/api/v3/ticker/24hr", timeout=12)
-            else:
-                raise
+        # Tüm aktif USDT paritelerini tek HTTP çağrısıyla al (~0.4 sn!)
+        data = binance_get_json("/api/v3/ticker/24hr", timeout=14)
         if isinstance(data, list) and data:
+            # 1) Önce küratörlü coinleri kesin ekle
             _parse_binance_ticker_rows(data, pairs, results)
 
-            # Sparkline için günlük mumları paralel çek (hızlı canlı güncellemede atlanır)
+            # 2) Dinamik olarak hacmi en yüksek aktif USDT paritelerini havuza ekle
+            if discover_top > 0 and with_klines:
+                dyn_candidates = []
+                for item in data:
+                    pair = str(item.get("symbol") or "")
+                    if not pair.endswith("USDT"):
+                        continue
+                    base = pair[:-4]
+                    if base in results or not _is_valid_dynamic_usdt_base(base):
+                        continue
+                    try:
+                        p = float(item.get("lastPrice") or 0)
+                        qv = float(item.get("quoteVolume") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if p <= 0 or qv < 250_000:
+                        continue
+                    dyn_candidates.append((qv, base, pair, item))
+                dyn_candidates.sort(key=lambda x: x[0], reverse=True)
+                slots = max(0, discover_top - len(results))
+                extra_pairs = {pair: base for _qv, base, pair, _it in dyn_candidates[:slots]}
+                if extra_pairs:
+                    _parse_binance_ticker_rows([it for _qv, _b, _p, it in dyn_candidates[:slots]], extra_pairs, results)
+
+            # Sparkline günlük mumlarını sadece küratörlü / ilk 42 coinde paralel çek (hızlı ve hafif!)
             if with_klines:
+                kline_syms = [s for s in curated_syms if s in results][:42]
                 with ThreadPoolExecutor(max_workers=8) as ex:
                     fut_map = {
-                        ex.submit(fetch_binance_klines, info["_pair"]): sym
-                        for sym, info in results.items()
-                        if "_pair" in info
+                        ex.submit(fetch_binance_klines, results[sym]["_pair"]): sym
+                        for sym in kline_syms
+                        if "_pair" in results[sym]
                     }
                     for fut in as_completed(fut_map):
                         sym = fut_map[fut]
@@ -768,7 +811,33 @@ def run_fetch(verbose: bool = True) -> dict:
             )
             saved_count += 1
 
-        # Kripto verilerini kaydet
+        # Kripto verilerini kaydet (+ dinamik keşfedilen coinleri assets tablosuna ekle!)
+        curated_coin_set = {sym for sym, _name, _pair, _aliases in COIN_LIST}
+        dyn_asset_rows = []
+        for sym, info in crypto_data.items():
+            if sym not in curated_coin_set:
+                dyn_asset_rows.append((
+                    sym,
+                    f"{sym} (Binance)",
+                    json.dumps(["coin"], ensure_ascii=False),
+                    "coin",
+                    "binance",
+                    f"{sym}USDT",
+                    "USD",
+                    f"{sym.lower()} usdt coin kripto binance",
+                    normalize_tr(f"{sym} {sym} usdt coin kripto binance"),
+                ))
+        if dyn_asset_rows:
+            conn.executemany(
+                """
+                INSERT INTO assets (
+                    symbol, name, categories, primary_category,
+                    source, source_symbol, currency, aliases, search_text
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol) DO NOTHING
+                """,
+                dyn_asset_rows,
+            )
         for sym, info in crypto_data.items():
             price = info["price"]
             price_try = price * usd_try if usd_try else None
@@ -858,7 +927,7 @@ def run_fetch(verbose: bool = True) -> dict:
                 )
                 saved_count += 1
 
-        total_expected = len(catalog)
+        total_expected = len(catalog) + len(dyn_asset_rows)
         failed_count = max(0, total_expected - saved_count)
         finished_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         status = "ok" if failed_count == 0 else ("partial" if saved_count > 0 else "failed")
@@ -877,10 +946,10 @@ def run_fetch(verbose: bool = True) -> dict:
     summary = {
         "started_at": started_at,
         "finished_at": finished_at,
-        "total": len(catalog),
+        "total": total_expected,
         "succeeded": saved_count,
-        "failed": max(0, len(catalog) - saved_count),
-        "status": "ok" if len(catalog) == saved_count else ("partial" if saved_count > 0 else "failed"),
+        "failed": failed_count,
+        "status": "ok" if total_expected == saved_count else ("partial" if saved_count > 0 else "failed"),
         "usd_try": usd_try,
         "csv_path": csv_path,
         "errors_sample": errors[:10],

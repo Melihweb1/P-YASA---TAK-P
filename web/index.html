@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=72" />
+  <link rel="stylesheet" href="/styles.css?v=73" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -155,6 +155,13 @@
             </thead>
             <tbody id="marketTbody"></tbody>
           </table>
+        </div>
+        <div class="market-more-wrap hidden" id="marketMoreWrap">
+          <span class="market-more-meta" id="marketMoreMeta">—</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
+            <button type="button" class="ghost-btn" id="marketMoreBtn">Daha Fazla Göster (+50)</button>
+            <button type="button" class="ghost-btn" id="marketShowAllBtn">Tümünü Göster</button>
+          </div>
         </div>
       </div>
 
@@ -1581,7 +1588,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=72"></script>
-  <script src="/app.js?v=72"></script>
+  <script src="/chart_studio.js?v=73"></script>
+  <script src="/app.js?v=73"></script>
 </body>
 </html>

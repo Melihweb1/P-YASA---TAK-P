@@ -32,6 +32,8 @@
     coinAction: "all",
     coinTf: "1h",
     marketMode: "table",
+    marketLimit: 50,
+    lastMarketCount: 0,
     tableDensity: (() => { try { return localStorage.getItem("piyasa_density_v1") || "cozy"; } catch { return "cozy"; } })(),
     drawerSymbol: null,
     newsCat: "all",
@@ -602,6 +604,7 @@
         const b = e.target.closest(".filter-btn");
         if (!b || !el.filterBar.contains(b)) return;
         state.category = b.dataset.cat;
+        state.marketLimit = 50;
         if (state.category !== "yabanci") state.fSubCat = "yabanci";
         renderFilterBars();
         updateScopes();
@@ -709,10 +712,24 @@
       if (ind) ind.textContent = th.dataset.sort === state.sortBy ? (state.sortDir === "asc" ? "▲" : "▼") : "";
     });
     if (!items.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="table-message"><div class="empty-state"><div class="empty-title">${esc(emptyText)}</div><div class="empty-desc">Arama yalnızca seçili kategori içinde yapılır.</div></div></td></tr>`;
+      document.getElementById("marketMoreWrap")?.classList.add("hidden");
+      tbody.innerHTML = `<tr><td colspan="8" class="table-message"><div class="empty-state"><div class="empty-title">${esc(emptyText)}</div><div class="empty-desc">Arama tüm genişletilmiş varlık havuzunda yapılır.</div></div></td></tr>`;
       return;
     }
-    tbody.innerHTML = items.map((it) => {
+    // Sayfalama: Arama yokken ilk `state.marketLimit` (varsayılan 50) satır çizilir, arama tüm havuzu getirir!
+    state.lastMarketCount = items.length;
+    const isSearching = Boolean(state.query && state.query.trim());
+    const shownItems = isSearching ? items : items.slice(0, state.marketLimit);
+    const moreWrap = document.getElementById("marketMoreWrap");
+    const moreMeta = document.getElementById("marketMoreMeta");
+    const moreBtn = document.getElementById("marketMoreBtn");
+    if (moreWrap) {
+      const remaining = items.length - shownItems.length;
+      moreWrap.classList.toggle("hidden", isSearching || remaining <= 0);
+      if (moreMeta) moreMeta.textContent = `${shownItems.length} / ${items.length} varlık gösteriliyor (${remaining} tane daha var)`;
+      if (moreBtn) moreBtn.textContent = `Daha Fazla Göster (+${Math.min(50, remaining)})`;
+    }
+    tbody.innerHTML = shownItems.map((it) => {
       const isFav = state.favorites.has(it.symbol);
       const prev = state.lastPrices.get(it.symbol);
       let flash = "";
@@ -3153,6 +3170,15 @@
       fetchAssets(true);
     }));
   }
+
+  document.getElementById("marketMoreBtn")?.addEventListener("click", () => {
+    state.marketLimit += 50;
+    fetchAssets(true);
+  });
+  document.getElementById("marketShowAllBtn")?.addEventListener("click", () => {
+    state.marketLimit = Math.max(state.lastMarketCount || 500, 1000);
+    fetchAssets(true);
+  });
 
   // Tablo Yoğunluk Seçici (Rahat / Kompakt)
   const densBox = document.getElementById("marketDensityMode");
