@@ -1915,8 +1915,8 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
   #unifiedFundsCard th:nth-child(4), #unifiedFundsCard td:nth-child(4),
   #marketFundsTableCard th:nth-child(4), #marketFundsTableCard td:nth-child(4) { display: none; }
   .btn-cmp-chip { padding: 4px 7px !important; font-size: 11px !important; }
-  #marketTableCard .col-action, #view-foreign .col-action { min-width: auto; }
-  #marketTableCard .mini-chart-btn, #view-foreign .mini-chart-btn { padding: 4px 7px; font-size: 10.6px; }
+  #marketTableCard .col-action { min-width: auto; }
+  #marketTableCard .mini-chart-btn { padding: 4px 7px; font-size: 10.6px; }
   .mini-ai-btn { padding: 4px 6px !important; font-size: 10px !important; }
   .col-fav { width: 28px !important; padding-left: 4px !important; padding-right: 0 !important; }
   .fav-btn { font-size: 15px !important; padding: 2px !important; }
