@@ -1252,8 +1252,8 @@
     const macdH = ind.macd.hist[i];
     const macdPrev = i > 0 ? ind.macd.hist[i - 1] : null;
     const vwap = ind.vwap[i];
-    const bbU = ind.bb.upper[i];
-    const bbL = ind.bb.lower[i];
+    const bbU = ind.bb?.up ? ind.bb.up[i] : null;
+    const bbL = ind.bb?.lo ? ind.bb.lo[i] : null;
     const atr = ind.atr[i] || (price * 0.03);
 
     // 20 bar destek / direnç ve trend çizgisi
