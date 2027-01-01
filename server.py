@@ -120,9 +120,9 @@ STOP_EVENT = threading.Event()
 
 AUTO_CONFIG = {
     "enabled": True,
-    "full_interval_sec": 60,
-    "crypto_interval_sec": 4,
-    "crosscheck_interval_sec": 180,
+    "full_interval_sec": 300,       # 203 varlık tam tur (~4 dk sürer) — 5 dk aralık Render CPU'yu boğmaz
+    "crypto_interval_sec": 5,       # Canlı coin + sanal bot TP/SL (hafif bellek içi önbellek)
+    "crosscheck_interval_sec": 600, # 10 dk çapraz doğrulama (rate-limit koruması)
     "coin_scan_interval_sec": 3600,
     "funds_interval_sec": 3600,
 }
@@ -387,6 +387,18 @@ def crypto_refresh_loop() -> None:
             break
 
 
+def _prune_old_records() -> None:
+    """Süresi dolmuş oturumları ve gereksiz eski log satırlarını sessizce temizler."""
+    try:
+        now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with get_conn() as conn:
+            conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso,))
+            conn.execute("DELETE FROM fetch_runs WHERE id NOT IN (SELECT id FROM fetch_runs ORDER BY id DESC LIMIT 100)")
+            conn.execute("DELETE FROM auth_audit_log WHERE id NOT IN (SELECT id FROM auth_audit_log ORDER BY id DESC LIMIT 200)")
+    except Exception:
+        pass
+
+
 def auto_refresh_loop() -> None:
     global _CRYPTO_THREAD_STARTED
     with STATE_LOCK:
@@ -397,10 +409,16 @@ def auto_refresh_loop() -> None:
         threading.Thread(target=crypto_refresh_loop, daemon=True).start()
 
     last_checked_day = None
+    last_prune_ts = 0.0
     while not STOP_EVENT.wait(1.0):
         now = time.time()
         dt_now = datetime.now()
         today_str = dt_now.strftime("%Y-%m-%d")
+
+        # Saatte bir eski oturum ve log kayıtlarını temizle (DB hızlı kalsın)
+        if now - last_prune_ts >= 3600:
+            last_prune_ts = now
+            threading.Thread(target=_prune_old_records, daemon=True).start()
 
         if last_checked_day != today_str and (dt_now.hour >= 9 or get_latest_analysis_date() is None):
             if get_latest_analysis_date() != today_str:

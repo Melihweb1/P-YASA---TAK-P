@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=40" />
+  <link rel="stylesheet" href="/styles.css?v=41" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -50,6 +50,7 @@
         <button type="button" class="nav-tab" data-view="alarms">
           Alarmlar <span class="nav-badge hidden" id="navAlarmBadge">0</span>
         </button>
+        <button type="button" class="nav-tab hidden" data-view="users" id="navUsersTab">Kullanıcılar</button>
         <button type="button" class="nav-tab" data-view="news">Gündem</button>
       </nav>
     </header>
@@ -879,13 +880,21 @@
         </div>
       </div>
 
-      <!-- Aile / Arkadaş Hesapları (Sadece Admin) -->
-      <div class="panel-card hidden" id="adminUsersCard" style="margin-top:12px">
-        <div class="panel-title-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-          <div class="panel-title" style="margin:0">Sevdiklerin İçin Kullanıcı Yönetimi (Herkese Özel Portföy &amp; Alarmlar)</div>
-          <span class="scope-badge" id="usersOnlineBadge">—</span>
+    </section>
+
+    <!-- ============ 6b) KULLANICILAR (Sadece Admin) ============ -->
+    <section class="view-pane hidden" id="view-users">
+      <div class="section-head">
+        <div>
+          <h2>Kullanıcı Yönetimi</h2>
+          <p>Sevdiklerin için özel hesaplar, anlık çevrimiçi durumu ve cihaz bilgisi</p>
         </div>
-        <form id="addUserForm" class="bt-controls" style="margin-bottom:10px">
+        <span class="scope-badge" id="usersOnlineBadge">—</span>
+      </div>
+
+      <div class="panel-card" id="adminUsersCard">
+        <div class="panel-title">Yeni Hesap Oluştur &amp; Aktif Kullanıcılar</div>
+        <form id="addUserForm" class="bt-controls" style="margin-bottom:12px">
           <input type="text" id="newUserName" class="tv-select" placeholder="Kullanıcı adı (örn: anne, ahmet)" required />
           <input type="password" id="newUserPw" class="tv-select" placeholder="Güçlü şifre (10+ karakter)" required />
           <button type="submit" class="btn-solid" style="padding:6px 14px">Hesap Oluştur</button>
@@ -1098,7 +1107,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=40"></script>
-  <script src="/app.js?v=40"></script>
+  <script src="/chart_studio.js?v=41"></script>
+  <script src="/app.js?v=41"></script>
 </body>
 </html>

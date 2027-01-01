@@ -299,14 +299,16 @@
   function switchView(v, symForStudio = null) {
     state.view = v;
     el.navTabs.forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-    ["markets", "foreign", "analysis", "studio", "portfolio", "alarms", "news"].forEach((name) => {
-      document.getElementById(`view-${name}`).classList.toggle("hidden", name !== v);
+    ["markets", "foreign", "analysis", "studio", "portfolio", "alarms", "users", "news"].forEach((name) => {
+      const pane = document.getElementById(`view-${name}`);
+      if (pane) pane.classList.toggle("hidden", name !== v);
     });
     if (v === "foreign") fetchForeign();
     else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
     else if (v === "portfolio") { fetchPaperTrading(); fetchPortfolio(); }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
+    else if (v === "users") { fetchAdminUsers(); }
     else if (v === "news") fetchNews();
   }
 
@@ -370,6 +372,10 @@
     if (el.clockBadge && d.last_updated) {
       el.clockBadge.title = `Canlı akış aktif · Son veri güncelleme: ${fmtTime(d.last_updated)}`;
     }
+    const isAdm = d.role === "admin";
+    state.isAdmin = isAdm;
+    const navUsersTab = document.getElementById("navUsersTab");
+    if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
     const ac = d.active_alarm_count || 0;
     el.navAlarmBadge.textContent = ac;
     el.navAlarmBadge.classList.toggle("hidden", ac === 0);
@@ -849,9 +855,11 @@
     if (enabled && el.totpSetupBox) el.totpSetupBox.classList.add("hidden");
 
     const isAdm = d.role === "admin";
+    state.isAdmin = isAdm;
+    const navUsersTab = document.getElementById("navUsersTab");
+    if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
     if (el.adminSettingsCard) el.adminSettingsCard.classList.toggle("hidden", !isAdm);
     if (el.auditLogCard) el.auditLogCard.classList.toggle("hidden", !isAdm);
-    if (el.adminUsersCard) el.adminUsersCard.classList.toggle("hidden", !isAdm);
     if (isAdm) fetchAdminUsers();
 
     const evLabels = { setup: "İlk Kurulum", login: "Giriş", login_2fa: "2FA Giriş", lockout: "IP Kilit", revoke_all: "Tüm Çıkış", "2fa_enable": "2FA Açıldı", "2fa_disable": "2FA Kapandı", user_add: "Hesap Eklendi", user_del: "Hesap Silindi" };
@@ -2819,9 +2827,11 @@
     state.lastBgStripAt = Date.now();
     await fetchAssets(true);
     fetchDataHealth(false);
-    setInterval(() => fetchDataHealth(false), 60000);
     setInterval(() => {
-      if (state.view === "alarms" && el.adminUsersCard && !el.adminUsersCard.classList.contains("hidden")) {
+      if (!document.hidden) fetchDataHealth(false);
+    }, 60000);
+    setInterval(() => {
+      if (!document.hidden && state.view === "users" && state.isAdmin) {
         fetchAdminUsers();
       }
     }, 15000);
