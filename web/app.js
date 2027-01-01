@@ -376,6 +376,8 @@
     state.isAdmin = isAdm;
     const navUsersTab = document.getElementById("navUsersTab");
     if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
+    const mnavUsersTab = document.getElementById("mnavUsersTab");
+    if (mnavUsersTab) mnavUsersTab.classList.toggle("hidden", !isAdm);
     const ac = d.active_alarm_count || 0;
     el.navAlarmBadge.textContent = ac;
     el.navAlarmBadge.classList.toggle("hidden", ac === 0);
@@ -858,6 +860,8 @@
     state.isAdmin = isAdm;
     const navUsersTab = document.getElementById("navUsersTab");
     if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
+    const mnavUsersTab = document.getElementById("mnavUsersTab");
+    if (mnavUsersTab) mnavUsersTab.classList.toggle("hidden", !isAdm);
     if (el.adminSettingsCard) el.adminSettingsCard.classList.toggle("hidden", !isAdm);
     if (el.auditLogCard) el.auditLogCard.classList.toggle("hidden", !isAdm);
     if (isAdm) fetchAdminUsers();
