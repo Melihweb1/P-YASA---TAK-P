@@ -271,6 +271,7 @@ FILTER_TABS = [
     {"id": "altin", "label": "Altın & Maden", "placeholder": "Altın & Maden içinde ara (örn: Gram, Çeyrek, Ons)..."},
     {"id": "doviz", "label": "Döviz", "placeholder": "Döviz içinde ara (örn: Dolar, Euro, Sterlin)..."},
     {"id": "abd", "label": "ABD Hisseleri", "placeholder": "ABD hisselerinde ara (örn: Apple, Nvidia, Tesla)..."},
+    {"id": "yabanci", "label": "Yabancı Borsa", "placeholder": "Yabancı borsalarda ara (örn: Nvidia, ASML, Toyota, Samsung)..."},
     {"id": "endeks", "label": "Endeksler", "placeholder": "Endekslerde ara (örn: BIST 100, S&P, NASDAQ)..."},
 ]
 

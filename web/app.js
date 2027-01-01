@@ -319,6 +319,8 @@
     if (el.marketFundsControls) el.marketFundsControls.classList.toggle("hidden", !isFunds);
     if (el.marketFundsTableCard) el.marketFundsTableCard.classList.toggle("hidden", !isFunds);
     if (el.unifiedFundsCard && state.category !== "all") el.unifiedFundsCard.classList.add("hidden");
+    const fSubBar = document.getElementById("marketForeignSubBar");
+    if (fSubBar) fSubBar.classList.toggle("hidden", state.category !== "yabanci");
   }
 
   function applyAutoUi(auto, busy = false) {
@@ -458,12 +460,29 @@
         const b = e.target.closest(".filter-btn");
         if (!b || !el.filterBar.contains(b)) return;
         state.category = b.dataset.cat;
+        if (state.category !== "yabanci") state.fSubCat = "yabanci";
         renderFilterBars();
         updateScopes();
         syncMarketFundsMode();
         if (state.category === "funds") fetchFunds();
         else fetchAssets();
       });
+    }
+    const fSubBar = document.getElementById("marketForeignSubBar");
+    if (fSubBar) {
+      fSubBar.classList.toggle("hidden", state.category !== "yabanci");
+      const curSub = state.fSubCat || "yabanci";
+      fSubBar.querySelectorAll(".filter-btn").forEach((x) => x.classList.toggle("active", x.dataset.fsub === curSub));
+      if (!fSubBar._delegated) {
+        fSubBar._delegated = true;
+        fSubBar.addEventListener("click", (e) => {
+          const b = e.target.closest(".filter-btn");
+          if (!b || !fSubBar.contains(b)) return;
+          state.fSubCat = b.dataset.fsub;
+          fSubBar.querySelectorAll(".filter-btn").forEach((x) => x.classList.toggle("active", x === b));
+          fetchAssets();
+        });
+      }
     }
 
     const aHtml = state.tabs.map((t) => `<button type="button" class="filter-btn ${t.id === state.aCategory ? "active" : ""}" data-cat="${esc(t.id)}"><span>${esc(t.label)}</span><span class="count-badge">${t.count ?? 0}</span></button>`).join("");
@@ -574,7 +593,9 @@
   }
 
   async function fetchAssets(reuseAllAssets = false) {
-    const reqCat = state.category === "fav" ? "all" : state.category;
+    const reqCat = state.category === "fav"
+      ? "all"
+      : (state.category === "yabanci" ? (state.fSubCat || "yabanci") : state.category);
     const qTrim = state.query.trim();
     const p = new URLSearchParams({ category: reqCat, q: state.category === "fav" ? "" : state.query, sort: state.sortBy, dir: state.sortDir });
 

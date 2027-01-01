@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=44" />
+  <link rel="stylesheet" href="/styles.css?v=45" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -43,7 +43,6 @@
 
       <nav class="primary-nav" role="tablist" aria-label="Ana sekmeler">
         <button type="button" class="nav-tab active" data-view="markets">Piyasalar</button>
-        <button type="button" class="nav-tab" data-view="foreign">Yabancı Borsa</button>
         <button type="button" class="nav-tab" data-view="analysis">Analiz</button>
         <button type="button" class="nav-tab" data-view="studio">Grafik</button>
         <button type="button" class="nav-tab" data-view="portfolio">Portföy</button>
@@ -80,6 +79,12 @@
           <span class="result-meta" id="resultCountText">—</span>
         </div>
         <div class="filter-bar" id="filterBar"></div>
+        <div class="filter-bar hidden" id="marketForeignSubBar" style="margin-top:6px">
+          <button type="button" class="filter-btn active" data-fsub="yabanci"><span>Tümü (ABD+Avrupa+Asya)</span><span class="count-badge">26</span></button>
+          <button type="button" class="filter-btn" data-fsub="yb_abd"><span>ABD</span><span class="count-badge">12</span></button>
+          <button type="button" class="filter-btn" data-fsub="yb_avrupa"><span>Avrupa</span><span class="count-badge">8</span></button>
+          <button type="button" class="filter-btn" data-fsub="yb_asya"><span>Asya</span><span class="count-badge">6</span></button>
+        </div>
 
         <!-- Fonlar alt filtreleri & canlı kod arama (sadece Fonlar seçiliyse görünür) -->
         <div class="hidden" id="marketFundsControls">
@@ -943,7 +948,6 @@
   <!-- Mobil Alt Gezinme Çubuğu -->
   <nav class="mobile-bottom-nav" aria-label="Mobil menü">
     <button type="button" class="mnav-btn active" data-view="markets">Piyasa</button>
-    <button type="button" class="mnav-btn" data-view="foreign">Yabancı</button>
     <button type="button" class="mnav-btn" data-view="analysis">Analiz</button>
     <button type="button" class="mnav-btn" data-view="studio">Grafik</button>
     <button type="button" class="mnav-btn" data-view="portfolio">Portföy</button>
@@ -1108,7 +1112,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=44"></script>
-  <script src="/app.js?v=44"></script>
+  <script src="/chart_studio.js?v=45"></script>
+  <script src="/app.js?v=45"></script>
 </body>
 </html>
