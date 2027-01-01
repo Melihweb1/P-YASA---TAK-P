@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from alarms import check_alarms, pop_recent_alerts_since, send_telegram_message
@@ -41,6 +41,7 @@ from db import (
     get_asset_history,
     get_auth_audit_logs,
     get_auth_user,
+    get_conn,
     get_cross_checks_summary,
     get_fund,
     get_latest_analysis_date,
@@ -50,6 +51,7 @@ from db import (
     get_valid_session,
     has_auth_user,
     init_db,
+    is_cloud_db_active,
     list_alarms,
     list_auth_users,
     list_funds,
@@ -668,6 +670,11 @@ class AppHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
         has_ver = "v" in qs
 
+        # Hafif sağlık/uyanık tutma ucu (hiçbir özel veya piyasa verisi döndürmez)
+        if path == "/api/ping":
+            send_json(self, {"ok": True, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            return
+
         # Auth status (açık endpoint)
         if path == "/api/auth/status":
             sess = self._get_current_session()
@@ -705,6 +712,96 @@ class AppHandler(BaseHTTPRequestHandler):
         # Tüm diğer /api/* uç noktaları KİMLİK DOĞRULAMALI
         sess = self._require_auth()
         if not sess:
+            return
+
+        if path == "/api/data-health":
+            cached = _cache_get(("data_health",))
+            if cached is not None:
+                send_json(self, cached)
+                return
+            now_utc = datetime.now(timezone.utc)
+            tsi_now = now_utc + timedelta(hours=3)
+            today_tsi = tsi_now.strftime("%Y-%m-%d")
+            is_weekend = tsi_now.weekday() >= 5
+            is_new_year = (tsi_now.month == 1 and tsi_now.day == 1)
+            with get_conn() as conn:
+                total_assets = int(conn.execute("SELECT COUNT(*) FROM assets").fetchone()[0] or 0)
+                bad_prices = int(conn.execute(
+                    """
+                    SELECT COUNT(*) FROM assets a
+                    LEFT JOIN latest_prices p ON a.symbol = p.symbol
+                    WHERE p.symbol IS NULL OR p.price IS NULL OR p.price <= 0
+                       OR (a.currency != 'PTS' AND (p.price_try IS NULL OR p.price_try <= 0))
+                    """
+                ).fetchone()[0] or 0)
+                latest_p_row = conn.execute("SELECT MAX(updated_at) FROM latest_prices").fetchone()
+                last_run_row = conn.execute(
+                    "SELECT status, succeeded, failed, total_assets, finished_at, notes FROM fetch_runs ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+                fund_stat = conn.execute(
+                    "SELECT COUNT(*), MAX(asset_date), MAX(updated_at) FROM funds"
+                ).fetchone()
+                cc_rows = conn.execute(
+                    "SELECT symbol, source_a, price_a, source_b, price_b, diff_pct, status, checked_at FROM cross_checks"
+                ).fetchall()
+
+            cc_total = len(cc_rows)
+            cc_warns = [dict(r) for r in cc_rows if r["status"] != "verified"]
+            cc_verified = cc_total - len(cc_warns)
+
+            fund_count = int(fund_stat[0] or 0)
+            fund_date = str(fund_stat[1] or "")
+            fund_upd = str(fund_stat[2] or "")
+            if is_new_year:
+                fund_note = f"Resmi tatil (Yılbaşı) — son TEFAS tarihi: {fund_date or '—'}"
+            elif is_weekend:
+                fund_note = f"Hafta sonu — son TEFAS tarihi: {fund_date or '—'}"
+            elif fund_date and fund_date < today_tsi:
+                fund_note = f"Son açıklanan TEFAS tarihi: {fund_date}"
+            else:
+                fund_note = f"Güncel ({fund_date or '—'})"
+
+            issues = []
+            if bad_prices > 0:
+                issues.append(f"{bad_prices} varlıkta eksik/hatalı fiyat var.")
+            if cc_warns:
+                w_syms = ", ".join(w["symbol"] for w in cc_warns[:5])
+                issues.append(f"Çapraz doğrulama uyarısı ({len(cc_warns)}): {w_syms}")
+            last_run = dict(last_run_row) if last_run_row else None
+            if last_run and int(last_run.get("failed") or 0) > 0:
+                issues.append(f"Son güncellemede {last_run['failed']} varlık alınamadı.")
+            master_key_ok = bool(os.environ.get("PIYASA_MASTER_KEY", "").strip())
+            if is_cloud_db_active() and not master_key_ok:
+                issues.append("Render'da PIYASA_MASTER_KEY tanımlı değil (2FA/Telegram yeniden açmadan önce eklenmeli).")
+
+            overall = "error" if bad_prices > 0 else ("warning" if (cc_warns or (last_run and int(last_run.get("failed") or 0) > 0)) else "ok")
+            payload = {
+                "checked_at": now_utc.isoformat(timespec="seconds"),
+                "overall": overall,
+                "cloud_db": is_cloud_db_active(),
+                "master_key_env": master_key_ok,
+                "total_assets": total_assets,
+                "ok_assets": max(0, total_assets - bad_prices),
+                "bad_prices": bad_prices,
+                "latest_price_at": latest_p_row[0] if latest_p_row else None,
+                "last_fetch_run": last_run,
+                "funds": {
+                    "count": fund_count,
+                    "latest_date": fund_date,
+                    "updated_at": fund_upd,
+                    "note": fund_note,
+                    "is_holiday_or_weekend": bool(is_weekend or is_new_year),
+                },
+                "cross_checks": {
+                    "total": cc_total,
+                    "verified": cc_verified,
+                    "warnings": len(cc_warns),
+                    "warning_items": cc_warns,
+                },
+                "issues": issues,
+            }
+            _cache_set(("data_health",), payload, ttl_sec=15.0)
+            send_json(self, payload)
             return
 
         if path == "/api/meta":

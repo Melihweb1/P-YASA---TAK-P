@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=37" />
+  <link rel="stylesheet" href="/styles.css?v=38" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -23,6 +23,10 @@
     <!-- Sade Üst Bar -->
     <header class="topbar topbar-centered">
       <div class="topbar-title-row">
+        <button type="button" class="health-pill" id="dataHealthBtn" title="Veri sağlığı, TEFAS tarihi ve çapraz doğrulama özeti">
+          <span class="health-dot ok" id="dataHealthDot"></span>
+          <span id="dataHealthLabel">Veri Sağlığı</span>
+        </button>
         <div class="brand">
           <span class="brand-dot" aria-hidden="true"></span>
           <h1>Piyasa Analiz Takip</h1>
@@ -500,6 +504,18 @@
         </div>
 
         <div class="kpi-row-4" id="paperKpis" style="margin:10px 0"></div>
+
+        <!-- Bakiye Eğrisi & Performans Karnesi -->
+        <div class="paper-perf-panel" id="paperPerfPanel">
+          <div class="paper-curve-box">
+            <div class="paper-perf-head">
+              <span>Bakiye Eğrisi (₺)</span>
+              <strong class="mono" id="paperCurveEnd">—</strong>
+            </div>
+            <div class="paper-curve-svg-wrap" id="paperEquityChart"></div>
+          </div>
+          <div class="paper-perf-stats" id="paperPerfStats"></div>
+        </div>
 
         <div class="paper-run-banner hidden" id="paperRunBanner"></div>
 
@@ -1063,9 +1079,23 @@
     </div>
   </div>
 
+  <!-- Veri Sağlığı Modal -->
+  <div class="modal-backdrop hidden" id="dataHealthModal" role="dialog" aria-modal="true">
+    <div class="modal-panel" style="max-width:640px">
+      <div class="modal-head">
+        <div>
+          <h3>Veri Sağlığı &amp; Sistem Durumu</h3>
+          <p id="dhSubtitle">Yükleniyor…</p>
+        </div>
+        <button type="button" class="modal-close" data-close="dataHealthModal">✕</button>
+      </div>
+      <div id="dhBody" class="dh-body">Yükleniyor…</div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=37"></script>
-  <script src="/app.js?v=37"></script>
+  <script src="/chart_studio.js?v=38"></script>
+  <script src="/app.js?v=38"></script>
 </body>
 </html>

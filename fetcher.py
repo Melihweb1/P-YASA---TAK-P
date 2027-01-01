@@ -311,7 +311,7 @@ def _update_live_crypto_cache(results: dict[str, dict], source: str) -> None:
     global _LIVE_CRYPTO_TS, _LIVE_CRYPTO_AT, _LIVE_CRYPTO_SOURCE
     if not results:
         return
-    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     now_ts = time.time()
     with _LIVE_CRYPTO_LOCK:
         for sym, info in results.items():
@@ -469,24 +469,38 @@ def get_live_crypto_price(symbol: str, max_age_sec: float = 4.0) -> float | None
     return prices.get(sym)
 
 
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+_LAST_TRUNCGIL_GOOD: dict[str, dict] = {}
+
+
 def fetch_truncgil_gold() -> dict[str, dict]:
     """Türkiye serbest piyasa alış/satış altın ve gümüş fiyatlarını çeker (Truncgil v4)."""
+    global _LAST_TRUNCGIL_GOOD
     url = "https://finans.truncgil.com/v4/today.json"
     headers = {**DEFAULT_HEADERS, "Connection": "close"}
     last_err = None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as resp:
-                raw = resp.read().decode("utf-8", errors="replace")
+                raw = resp.read().decode("utf-8", errors="replace").strip()
+            if not raw or not raw.startswith("{") or not raw.endswith("}"):
+                raise ValueError("Eksik/yarım JSON yanıtı")
             data = json.loads(raw)
             if isinstance(data, dict) and data.get("Update_Date"):
+                _LAST_TRUNCGIL_GOOD = data
                 return data
         except Exception as exc:
             last_err = exc
-            time.sleep(0.4 * (attempt + 1))
+            time.sleep(0.45 * (attempt + 1))
     if last_err:
         log_line(f"    Truncgil uyarısı: {last_err}", verbose=False)
+    if _LAST_TRUNCGIL_GOOD:
+        log_line("    Truncgil yedek önbelleği kullanılıyor.", verbose=False)
+        return _LAST_TRUNCGIL_GOOD
     return {}
 
 
@@ -558,7 +572,7 @@ def run_crypto_fast(verbose: bool = False) -> dict:
     """Yalnızca kripto paraları tek toplu istekle hızlı günceller (sparkline korunur)."""
     crypto_data, errors = fetch_crypto_prices(with_klines=False)
     usd_try = _get_cached_usd_try()
-    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     updated = 0
     if crypto_data:
         catalog_coins = {sym for sym, _n, _p, _a in COIN_LIST}
@@ -589,7 +603,7 @@ def run_crypto_fast(verbose: bool = False) -> dict:
 
 def run_fetch(verbose: bool = True) -> dict:
     """Tüm piyasaların verilerini çeker, SQLite veritabanına ve günlük CSV'ye kaydeder."""
-    started_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    started_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     log_line(f"[{started_at}] Piyasa verileri güncelleniyor...", verbose)
 
     init_db()
@@ -674,7 +688,7 @@ def run_fetch(verbose: bool = True) -> dict:
         for pt in usd_try_info["sparkline"]:
             usd_try_by_date[pt["date"]] = pt["value"]
 
-    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     saved_count = 0
 
     with get_conn() as conn:
@@ -846,7 +860,7 @@ def run_fetch(verbose: bool = True) -> dict:
 
         total_expected = len(catalog)
         failed_count = max(0, total_expected - saved_count)
-        finished_at = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+        finished_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         status = "ok" if failed_count == 0 else ("partial" if saved_count > 0 else "failed")
         notes = "; ".join(errors[:10]) if errors else "Tüm veriler başarıyla güncellendi."
 

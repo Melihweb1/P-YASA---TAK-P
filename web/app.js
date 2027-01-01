@@ -1494,6 +1494,67 @@
       ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
     }
 
+    // Bakiye Eğrisi (SVG) ve Performans Karnesi
+    const perf = d.performance || {};
+    const curvePts = Array.isArray(perf.equity_curve) ? perf.equity_curve : [];
+    const endEl = document.getElementById("paperCurveEnd");
+    const chartEl = document.getElementById("paperEquityChart");
+    const perfStatsEl = document.getElementById("paperPerfStats");
+    if (endEl) {
+      endEl.textContent = `${fmtTry(k.total_equity)} (${k.net_pnl >= 0 ? "+" : ""}${Number(k.net_pnl_pct || 0).toFixed(2)}%)`;
+      endEl.className = `mono ${chgCls(k.net_pnl)}`;
+    }
+    if (chartEl) {
+      const vals = curvePts.map((p) => Number(p.equity || k.initial_cash));
+      const base = Number(k.initial_cash || 100000);
+      if (vals.length < 2) {
+        vals.push(base, Number(k.total_equity || base));
+      }
+      const minV = Math.min(base, ...vals);
+      const maxV = Math.max(base, ...vals);
+      const pad = Math.max((maxV - minV) * 0.16, base * 0.005);
+      const lo = minV - pad;
+      const hi = maxV + pad;
+      const W = 520;
+      const H = 104;
+      const xAt = (i) => (vals.length <= 1 ? W / 2 : (i / (vals.length - 1)) * (W - 16) + 8);
+      const yAt = (v) => H - 10 - ((v - lo) / (hi - lo || 1)) * (H - 20);
+      const baseY = yAt(base);
+      const linePath = vals.map((v, i) => `${i === 0 ? "M" : "L"}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(" ");
+      const areaPath = `${linePath} L${xAt(vals.length - 1).toFixed(1)},${H - 8} L${xAt(0).toFixed(1)},${H - 8} Z`;
+      const isUp = Number(k.net_pnl || 0) >= 0;
+      const strokeCol = isUp ? "#26a69a" : "#ef5350";
+      const fillCol = isUp ? "rgba(38,166,154,0.22)" : "rgba(239,83,80,0.20)";
+      const dots = curvePts.slice(-12).map((pt, idx, arr) => {
+        const realIdx = vals.length - arr.length + idx;
+        const cx = xAt(Math.max(0, realIdx));
+        const cy = yAt(Number(pt.equity || base));
+        return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${idx === arr.length - 1 ? 3.8 : 2.3}" fill="${strokeCol}"><title>${esc(pt.label || "")}: ${fmtTry(pt.equity)}</title></circle>`;
+      }).join("");
+      chartEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bakiye eğrisi">
+        <defs><linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${fillCol}"/><stop offset="100%" stop-color="rgba(0,0,0,0)"/></linearGradient></defs>
+        <line x1="8" y1="${baseY.toFixed(1)}" x2="${W - 8}" y2="${baseY.toFixed(1)}" stroke="rgba(148,163,184,0.35)" stroke-dasharray="4 4" stroke-width="1"/>
+        <path d="${areaPath}" fill="url(#eqGrad)"/>
+        <path d="${linePath}" fill="none" stroke="${strokeCol}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+        ${dots}
+      </svg>`;
+    }
+    if (perfStatsEl) {
+      const bt = perf.best_trade;
+      const wt = perf.worst_trade;
+      const pfText = perf.profit_factor === null || perf.profit_factor === undefined
+        ? "—"
+        : (perf.profit_factor >= 99 ? "∞" : Number(perf.profit_factor).toFixed(2));
+      perfStatsEl.innerHTML = [
+        ["Zirve Bakiye", fmtTry(perf.peak_equity ?? k.total_equity), ""],
+        ["Maks. Düşüş", `%${Number(perf.max_drawdown_pct || 0).toFixed(2)}`, Number(perf.max_drawdown_pct || 0) < 0 ? "neg" : ""],
+        ["Ort. İşlem K/Z", perf.total_sells > 0 ? `${perf.avg_trade_pnl >= 0 ? "+" : ""}${fmtTry(perf.avg_trade_pnl)}` : "—", chgCls(perf.avg_trade_pnl || 0)],
+        ["Kâr Faktörü", pfText, ""],
+        ["En İyi İşlem", bt ? `${bt.symbol} +${fmtTry(bt.pnl)}` : "—", bt ? "pos" : ""],
+        ["En Kötü İşlem", wt ? `${wt.symbol} ${fmtTry(wt.pnl)}` : "—", wt ? "neg" : ""],
+      ].map(([lbl, val, cls]) => `<div class="perf-stat"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong></div>`).join("");
+    }
+
     if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(false);
 
     function fmtQty(val) {
@@ -2621,10 +2682,72 @@
     else showToast(d.error || "Hesap oluşturulamadı.");
   });
 
+  // Veri Sağlığı Rozeti & Modal
+  const dhBtn = document.getElementById("dataHealthBtn");
+  const dhModal = document.getElementById("dataHealthModal");
+  async function fetchDataHealth(openModal = false) {
+    try {
+      const res = await fetch("/api/data-health", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const dot = document.getElementById("dataHealthDot");
+      const lbl = document.getElementById("dataHealthLabel");
+      if (dot) dot.className = `health-dot ${d.overall || "ok"}`;
+      if (lbl) {
+        if (d.overall === "error") lbl.textContent = `${d.bad_prices} Hata`;
+        else if (d.cross_checks && d.cross_checks.warnings > 0) lbl.textContent = `${d.ok_assets}/${d.total_assets} · ${d.cross_checks.warnings} Uyarı`;
+        else lbl.textContent = `${d.ok_assets}/${d.total_assets} Sağlıklı`;
+      }
+      if (openModal || (dhModal && !dhModal.classList.contains("hidden"))) {
+        const sub = document.getElementById("dhSubtitle");
+        const body = document.getElementById("dhBody");
+        if (sub) {
+          const dt = d.checked_at ? new Date(d.checked_at).toLocaleString("tr-TR") : "—";
+          sub.textContent = `Son kontrol: ${dt} · Veritabanı: ${d.cloud_db ? "Ortak Bulut (Turso)" : "Yerel SQLite"}`;
+        }
+        if (body) {
+          const run = d.last_fetch_run || {};
+          const runAt = run.finished_at ? new Date(run.finished_at).toLocaleString("tr-TR") : "—";
+          const f = d.funds || {};
+          const cc = d.cross_checks || {};
+          const issueCls = (d.issues && d.issues.length) ? "dh-issues" : "dh-issues ok";
+          const issueHtml = (d.issues && d.issues.length)
+            ? `<div class="${issueCls}"><strong>Dikkat Edilecekler:</strong><ul>${d.issues.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+            : `<div class="${issueCls}"><strong>Her şey yolunda!</strong> Tüm varlık fiyatları, sparkline'lar ve çapraz kontroller temiz.</div>`;
+          const warnsHtml = (cc.warning_items && cc.warning_items.length)
+            ? `<table class="dh-warn-table"><thead><tr><th>Sembol</th><th class="num">${esc(cc.warning_items[0].source_a || "Kaynak A")}</th><th class="num">${esc(cc.warning_items[0].source_b || "Kaynak B")}</th><th class="num">Fark</th></tr></thead><tbody>${cc.warning_items.map((w) => `<tr><td><strong>${esc(w.symbol)}</strong></td><td class="num mono">${Number(w.price_a || 0).toFixed(4)}</td><td class="num mono">${Number(w.price_b || 0).toFixed(4)}</td><td class="num mono">${Number(w.diff_pct || 0).toFixed(2)}%</td></tr>`).join("")}</tbody></table>`
+            : "";
+          body.innerHTML = `
+            <div class="dh-grid">
+              <div class="dh-card"><span>Piyasa Varlıkları</span><strong class="mono">${d.ok_assets}/${d.total_assets}</strong><em>Son tur: ${runAt} (${run.succeeded ?? 0} başarılı · ${run.failed ?? 0} hata)</em></div>
+              <div class="dh-card"><span>Çapraz Doğrulama</span><strong class="mono">${cc.verified ?? 0}/${cc.total ?? 0} doğrulandı</strong><em>${cc.warnings ? `${cc.warnings} uyarı var` : "Sapma yok"}</em></div>
+              <div class="dh-card"><span>TEFAS Fonları</span><strong class="mono">${f.count ?? 0} fon</strong><em>${esc(f.note || "—")}</em></div>
+              <div class="dh-card"><span>Bulut &amp; Şifreleme</span><strong>${d.cloud_db ? "Turso Bağlı" : "Yerel DB"}</strong><em>${d.master_key_env ? "PIYASA_MASTER_KEY aktif" : "Sabit anahtar eksik (2FA için önerilir)"}</em></div>
+            </div>
+            ${issueHtml}
+            ${warnsHtml}
+          `;
+        }
+      }
+    } catch (_err) { /* sessiz */ }
+  }
+  if (dhBtn && dhModal) {
+    dhBtn.addEventListener("click", () => {
+      dhModal.classList.remove("hidden");
+      fetchDataHealth(true);
+    });
+    dhModal.addEventListener("click", (e) => {
+      if (e.target === dhModal || e.target.closest('[data-close="dataHealthModal"]')) {
+        dhModal.classList.add("hidden");
+      }
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       el.verifyModal.classList.add("hidden");
       el.mobileModal.classList.add("hidden");
+      if (dhModal) dhModal.classList.add("hidden");
       if (el.fundModal) el.fundModal.classList.add("hidden");
       if (el.fundCompareModal) el.fundCompareModal.classList.add("hidden");
       if (state.view === "markets" && state.category === "funds" && state.fundQuery) { state.fundQuery = ""; el.fundsSearchInput.value = ""; el.fundsClearBtn.classList.add("hidden"); fetchFunds(); }
@@ -2655,6 +2778,8 @@
     state.lastBgMetaAt = Date.now();
     state.lastBgStripAt = Date.now();
     await fetchAssets(true);
+    fetchDataHealth(false);
+    setInterval(() => fetchDataHealth(false), 60000);
     startLiveLoops();
   }
   init().catch((err) => showToast(`Başlatma hatası: ${err.message}`));

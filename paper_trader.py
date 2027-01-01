@@ -31,7 +31,7 @@ DEFAULT_CONFIG = {
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def _get_usd_try() -> float:
@@ -1296,7 +1296,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     own = (owner or "admin").strip().lower()
     usd_try = _get_usd_try()
     with get_conn() as conn:
-        c_acc, c_pos, c_trd, c_stats, c_fees, c_ord = run_queries(conn, [
+        c_acc, c_pos, c_trd, c_stats, c_fees, c_ord, c_curve = run_queries(conn, [
             ("SELECT * FROM paper_accounts WHERE owner = ?", (own,)),
             ("SELECT * FROM paper_positions WHERE owner = ? ORDER BY opened_at DESC", (own,)),
             ("SELECT * FROM paper_trades WHERE owner = ? ORDER BY id DESC LIMIT 40", (own,)),
@@ -1313,6 +1313,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
             ),
             ("SELECT COALESCE(SUM(fee_usd), 0) AS f FROM paper_trades WHERE owner = ?", (own,)),
             ("SELECT * FROM paper_orders WHERE owner = ? AND status = 'OPEN' ORDER BY id DESC", (own,)),
+            ("SELECT id, symbol, side, realized_pnl, fee_usd, created_at FROM paper_trades WHERE owner = ? ORDER BY id ASC LIMIT 500", (own,)),
         ])
         acc_row = c_acc.fetchone()
         pos_rows = c_pos.fetchall()
@@ -1320,6 +1321,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
         stats_row = c_stats.fetchone()
         all_fees_row = c_fees.fetchone()
         order_rows = c_ord.fetchall()
+        curve_rows = c_curve.fetchall()
 
     if not acc_row:
         acc = ensure_paper_account(own)
@@ -1400,6 +1402,62 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     closed_cnt = int(stats_row["closed_count"] or 0)
     win_cnt = int(stats_row["win_count"] or 0)
 
+    # Bakiye eğrisi (equity curve) ve performans karnesi
+    running_eq = initial_try
+    curve_pts = []
+    if curve_rows:
+        curve_pts.append({"label": "Başlangıç", "at": curve_rows[0]["created_at"], "equity": round(initial_try, 2), "side": "START"})
+    else:
+        curve_pts.append({"label": "Başlangıç", "at": acc.get("updated_at") or _now_iso(), "equity": round(initial_try, 2), "side": "START"})
+
+    total_buys = 0
+    total_sells = 0
+    sum_wins = 0.0
+    sum_losses = 0.0
+    best_trade = None
+    worst_trade = None
+    closed_pnls = []
+    for tr in curve_rows:
+        side = str(tr["side"] or "").upper()
+        sym_tr = str(tr["symbol"] or "")
+        at_tr = tr["created_at"]
+        if side == "BUY":
+            total_buys += 1
+            running_eq -= float(tr["fee_usd"] or 0.0)
+            curve_pts.append({"label": f"{sym_tr} AL", "at": at_tr, "equity": round(running_eq, 2), "side": "BUY"})
+        elif side == "SELL":
+            total_sells += 1
+            pnl = float(tr["realized_pnl"] or 0.0)
+            running_eq += pnl
+            closed_pnls.append(pnl)
+            if pnl > 0:
+                sum_wins += pnl
+            elif pnl < 0:
+                sum_losses += abs(pnl)
+            if best_trade is None or pnl > best_trade["pnl"]:
+                best_trade = {"symbol": sym_tr, "pnl": round(pnl, 2), "at": at_tr}
+            if worst_trade is None or pnl < worst_trade["pnl"]:
+                worst_trade = {"symbol": sym_tr, "pnl": round(pnl, 2), "at": at_tr}
+            curve_pts.append({"label": f"{sym_tr} SAT", "at": at_tr, "equity": round(running_eq, 2), "side": "SELL"})
+
+    curve_pts.append({"label": "Şimdi", "at": live_updated_at or _now_iso(), "equity": round(total_equity_try, 2), "side": "NOW"})
+    if len(curve_pts) > 60:
+        curve_pts = [curve_pts[0]] + curve_pts[-59:]
+
+    peak_eq = initial_try
+    max_dd_pct = 0.0
+    for pt in curve_pts:
+        eq = float(pt["equity"])
+        if eq > peak_eq:
+            peak_eq = eq
+        if peak_eq > 0:
+            dd = (eq - peak_eq) / peak_eq * 100.0
+            if dd < max_dd_pct:
+                max_dd_pct = dd
+
+    avg_pnl = (sum(closed_pnls) / len(closed_pnls)) if closed_pnls else 0.0
+    profit_factor = round(sum_wins / sum_losses, 2) if sum_losses > 0 else (None if sum_wins == 0 else 99.9)
+
     return {
         "currency": "TRY",
         "usd_try": round(usd_try, 4),
@@ -1419,6 +1477,17 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
             "closed_trades": closed_cnt,
             "win_trades": win_cnt,
             "win_rate_pct": round((win_cnt / closed_cnt * 100.0), 1) if closed_cnt > 0 else 0.0,
+        },
+        "performance": {
+            "equity_curve": curve_pts,
+            "peak_equity": round(peak_eq, 2),
+            "max_drawdown_pct": round(max_dd_pct, 2),
+            "avg_trade_pnl": round(avg_pnl, 2),
+            "profit_factor": profit_factor,
+            "best_trade": best_trade,
+            "worst_trade": worst_trade,
+            "total_buys": total_buys,
+            "total_sells": total_sells,
         },
         "positions": positions,
         "orders": orders,
