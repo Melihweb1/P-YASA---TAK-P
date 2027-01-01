@@ -1,25 +1,25 @@
-/* Piyasa Analiz Takip — TradingView & Investing.com Dark Terminal Tema (v12) */
+/* Piyasa Analiz Takip — Obsidian Charcoal × Gold Pro Tema (v55) */
 :root {
-  --bg: #0c0f16;
-  --surface: #131722;
-  --surface-2: #181c27;
-  --surface-3: #1e222d;
-  --surface-hover: #212633;
-  --line: #232836;
-  --line-strong: #2f3647;
-  --text: #e6e9f0;
-  --text-muted: #98a0b3;
-  --text-dim: #666f85;
-  --accent: #2962ff;
-  --accent-hover: #1e53e5;
-  --accent-soft: rgba(41, 98, 255, 0.14);
-  --green: #26a69a;
-  --green-bright: #2dd4bf;
-  --green-soft: rgba(38, 166, 154, 0.14);
-  --red: #ef5350;
-  --red-soft: rgba(239, 83, 80, 0.14);
+  --bg: #0a0c0f;
+  --surface: #14171c;
+  --surface-2: #191d24;
+  --surface-3: #20252e;
+  --surface-hover: #242934;
+  --line: #252a33;
+  --line-strong: #343a46;
+  --text: #eaecef;
+  --text-muted: #9aa3b2;
+  --text-dim: #6c7584;
+  --accent: #f0b90b;
+  --accent-hover: #f8d12f;
+  --accent-soft: rgba(240, 185, 11, 0.14);
+  --green: #0ecb81;
+  --green-bright: #34e09b;
+  --green-soft: rgba(14, 203, 129, 0.14);
+  --red: #f6465d;
+  --red-soft: rgba(246, 70, 93, 0.14);
   --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.13);
+  --amber-soft: rgba(245, 158, 11, 0.14);
   --radius: 10px;
   --radius-sm: 6px;
   --font-ui: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1927,3 +1927,120 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
   .mnav-btn { font-size: 9px; padding: 7px 1px; }
   .asset-name { max-width: 104px; }
 }
+
+/* ============ Obsidian × Gold Pro Tema Vurguları (v55) ============ */
+body {
+  background: radial-gradient(circle at 18% -10%, rgba(240, 185, 11, 0.065), transparent 36%),
+              radial-gradient(circle at 86% 6%, rgba(14, 203, 129, 0.045), transparent 34%),
+              #0a0c0f;
+}
+.brand-dot {
+  background: linear-gradient(135deg, #f0b90b 0%, #0ecb81 100%) !important;
+  box-shadow: 0 0 14px rgba(240, 185, 11, 0.65) !important;
+}
+.topbar.topbar-centered {
+  background: linear-gradient(180deg, #161a20 0%, #111419 100%) !important;
+  border-color: #292f3a !important;
+}
+.topbar-title-row .brand h1 {
+  background: linear-gradient(90deg, #ffffff 0%, #fde68a 65%, #f0b90b 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+.nav-tab.active { color: #f0b90b !important; }
+.nav-tab.active::after {
+  background: #f0b90b !important;
+  box-shadow: 0 -2px 10px rgba(240, 185, 11, 0.6) !important;
+}
+.mnav-btn.active {
+  color: #f0b90b !important;
+  background: rgba(240, 185, 11, 0.14) !important;
+}
+.pro-subtab.active {
+  color: #f0b90b !important;
+  border-bottom-color: #f0b90b !important;
+}
+.panel-card, .table-card, .controls-card, .movers-bar {
+  background: #14171c !important;
+  border-color: rgba(255, 255, 255, 0.075) !important;
+}
+.summary-card {
+  background: linear-gradient(155deg, #181c22 0%, #111419 100%) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+.summary-card.is-up { border-left-color: #0ecb81 !important; }
+.summary-card.is-down { border-left-color: #f6465d !important; }
+.summary-card:hover { border-color: rgba(240, 185, 11, 0.5) !important; }
+.filter-btn.active,
+.rs-prof-btn.active,
+.sig-chip.active,
+.btn-solid,
+.btn-cmp-chip.active {
+  background: linear-gradient(135deg, #f0b90b 0%, #fcd535 100%) !important;
+  border-color: #f0b90b !important;
+  color: #0b0e11 !important;
+  font-weight: 700 !important;
+  box-shadow: 0 3px 12px rgba(240, 185, 11, 0.28) !important;
+}
+.filter-btn.active .count-badge {
+  background: rgba(11, 14, 17, 0.2) !important;
+  color: #0b0e11 !important;
+}
+.search-box {
+  background: #0d1014 !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+.search-box-hero {
+  border-color: rgba(240, 185, 11, 0.52) !important;
+}
+.search-box:hover, .search-box:focus-within {
+  border-color: #f0b90b !important;
+  box-shadow: 0 0 0 3px rgba(240, 185, 11, 0.18) !important;
+}
+.search-icon { color: #f0b90b !important; }
+.data-table thead th {
+  background: #181c22 !important;
+  color: #9aa3b2 !important;
+}
+.data-table tbody tr:hover {
+  background: rgba(240, 185, 11, 0.065) !important;
+  box-shadow: inset 2px 0 0 #f0b90b !important;
+}
+.cat-dot {
+  color: #fcd535 !important;
+  background: rgba(240, 185, 11, 0.12) !important;
+  border-color: rgba(240, 185, 11, 0.28) !important;
+}
+.scope-badge {
+  color: #fcd535 !important;
+  background: rgba(240, 185, 11, 0.14) !important;
+  border-color: rgba(240, 185, 11, 0.3) !important;
+}
+.up, .change-pill.up {
+  color: #0ecb81 !important;
+  background: rgba(14, 203, 129, 0.13) !important;
+  border-color: rgba(14, 203, 129, 0.3) !important;
+}
+.down, .change-pill.down {
+  color: #f6465d !important;
+  background: rgba(246, 70, 93, 0.13) !important;
+  border-color: rgba(246, 70, 93, 0.3) !important;
+}
+.sort-ind { color: #f0b90b !important; }
+.risk-shield-box { border-color: rgba(240, 185, 11, 0.32) !important; }
+.rs-head strong { color: #fcd535 !important; }
+.rs-apply-btn { border-color: rgba(240, 185, 11, 0.45) !important; color: #fcd535 !important; }
+.rs-apply-btn:hover { background: rgba(240, 185, 11, 0.18) !important; color: #fff !important; }
+.lb-me-row {
+  background: rgba(240, 185, 11, 0.09) !important;
+  box-shadow: inset 3px 0 0 #f0b90b !important;
+}
+.pos-card {
+  background: #101318 !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+.pos-card.is-up { border-left-color: #0ecb81 !important; }
+.pos-card.is-down { border-left-color: #f6465d !important; }
+.health-pill:hover { border-color: #f0b90b !important; color: #fcd535 !important; }
+.ghost-btn:hover { border-color: #f0b90b !important; color: #fcd535 !important; }
+.toast { border-color: #f0b90b !important; }
