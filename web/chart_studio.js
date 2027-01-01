@@ -1217,6 +1217,13 @@
     if (aiBtn) {
       aiBtn.addEventListener("click", () => runAiChartAnalysis());
     }
+    const aiGuideBtn = document.getElementById("aiGuideToggleBtn");
+    if (aiGuideBtn) {
+      aiGuideBtn.addEventListener("click", () => {
+        const g = document.getElementById("aiGuideBox");
+        if (g) g.classList.toggle("hidden");
+      });
+    }
   }
 
   function runAiChartAnalysis() {
@@ -1270,67 +1277,67 @@
 
     if (stDir === 1) {
       score += 18;
-      reasons.push("Supertrend (10,3) AL yönünde — ana trend yukarı.");
+      reasons.push("Ana trend yukarı gidiyor (Supertrend AL) — yükseliş eğilimi korunuyor.");
     } else if (stDir === -1) {
       score -= 18;
-      reasons.push("Supertrend (10,3) SAT yönünde — aşağı baskı var.");
+      reasons.push("Ana trend aşağı bakıyor (Supertrend SAT) — düşüş baskısı sürüyor.");
     }
 
     if (ema20 != null) {
       if (price > ema20) {
         score += 12;
-        reasons.push(`Fiyat EMA20 (${fmtAxis(ema20, curr)}) üstünde — kısa vade güçlü.`);
+        reasons.push(`Fiyat son 20 günün ortalamasının (${fmtAxis(ema20, curr)}) üstünde — kısa vade güçlü.`);
       } else {
         score -= 12;
-        reasons.push(`Fiyat EMA20 (${fmtAxis(ema20, curr)}) altında — zayıf eğilim.`);
+        reasons.push(`Fiyat son 20 günün ortalamasının (${fmtAxis(ema20, curr)}) altında — kısa vade zayıf.`);
       }
     }
 
     if (rsi != null) {
       if (rsi >= 45 && rsi <= 66) {
         score += 10;
-        reasons.push(`RSI ${rsi.toFixed(1)} sağlıklı bölgede (aşırı şişmemiş).`);
+        reasons.push(`Alım gücü dengeli (RSI ${rsi.toFixed(1)}) — fiyat aşırı şişmemiş.`);
       } else if (rsi > 72) {
         score -= 12;
-        reasons.push(`RSI ${rsi.toFixed(1)} aşırı alımda — tepeden alma riski yüksek!`);
+        reasons.push(`Fiyat aşırı yükselip şişmiş (RSI ${rsi.toFixed(1)}) — tepeden alma riski yüksek!`);
       } else if (rsi < 32) {
         score += 6;
-        reasons.push(`RSI ${rsi.toFixed(1)} aşırı satımda — tepki yükselişi gelebilir.`);
+        reasons.push(`Fiyat çok düşüp ucuzlamış (RSI ${rsi.toFixed(1)}) — tepki yükselişi gelebilir.`);
       } else if (rsi < 45) {
         score -= 5;
-        reasons.push(`RSI ${rsi.toFixed(1)} ivme zayıf.`);
+        reasons.push(`Alım iştahı zayıf (RSI ${rsi.toFixed(1)}) — satıcılar biraz daha önde.`);
       }
     }
 
     if (macdH != null) {
       if (macdH > 0 && (macdPrev == null || macdH >= macdPrev)) {
         score += 10;
-        reasons.push("MACD momentumu pozitif ve güçleniyor.");
+        reasons.push("Yükseliş hızı (momentum) artıyor — alıcılar güç kazanıyor.");
       } else if (macdH < 0 && (macdPrev == null || macdH <= macdPrev)) {
         score -= 10;
-        reasons.push("MACD momentumu negatif ve zayıflıyor.");
+        reasons.push("Düşüş hızı artıyor — şimdilik acele etmemek daha güvenli.");
       } else {
-        reasons.push(macdH >= 0 ? "MACD pozitif ama ivme yavaşlıyor." : "MACD negatif ama toparlanma sinyali var.");
+        reasons.push(macdH >= 0 ? "Yükseliş hızı yavaşlamaya başlamış." : "Düşüş hızı azalıyor, toparlanma işareti var.");
       }
     }
 
     if (vwap != null) {
       if (price >= vwap) {
         score += 5;
-        reasons.push("Fiyat VWAP ortalamasının üstünde.");
+        reasons.push("Fiyat, piyasadaki ortalama işlem maliyetinin üstünde (alıcılar kârda).");
       } else {
         score -= 5;
-        reasons.push("Fiyat VWAP altında — satıcılar baskın.");
+        reasons.push("Fiyat, ortalama işlem maliyetinin altında (satıcılar baskın).");
       }
     }
 
     if (bbU != null && bbL != null) {
       if (price >= bbU * 0.995) {
         score -= 7;
-        reasons.push("Fiyat Bollinger üst bandına dayanmış (düzeltme riski).");
+        reasons.push("Fiyat üst sınıra dayanmış — buradan kısa süreli geri çekilme olabilir.");
       } else if (price <= bbL * 1.01) {
         score += 5;
-        reasons.push("Fiyat Bollinger alt bandında (destek bölgesi).");
+        reasons.push("Fiyat alt sınıra (destek bölgesine) çok yakın.");
       }
     }
 
@@ -1338,14 +1345,17 @@
     let verdict = "BEKLE";
     let vCls = "wait";
     let fillCol = "#f0b90b";
+    let plainMsg = "Göstergeler kararsız: kimi yukarı kimi aşağı diyor. Net yön oluşmadan acele etmeyip beklemek daha güvenli.";
     if (score >= 66) {
       verdict = "ALINIR";
       vCls = "buy";
       fillCol = "#0ecb81";
+      plainMsg = "Çoğu gösterge yukarı yönü destekliyor ve fiyat aşırı şişmemiş. Stop koyarak değerlendirmeye uygun görünüyor.";
     } else if (score < 42) {
       verdict = "ALINMAZ";
       vCls = "sell";
       fillCol = "#f6465d";
+      plainMsg = "Düşüş baskısı ağır basıyor veya tepeden alma riski yüksek. Şimdilik uzak durup dönüş sinyali beklemek daha güvenli.";
     }
 
     // AI Destek / Stop / Hedef çizgi hesapları
@@ -1378,11 +1388,13 @@
     const fill = document.getElementById("aiScoreFill");
     const lvls = document.getElementById("aiVerdictLevels");
     const rList = document.getElementById("aiVerdictReasons");
+    const plainEl = document.getElementById("aiVerdictPlain");
     if (box && badge && scEl && fill && lvls && rList) {
       box.classList.remove("hidden");
       badge.className = `ai-v-badge ${vCls}`;
       badge.textContent = verdict;
       scEl.textContent = `${score} / 100`;
+      if (plainEl) plainEl.textContent = plainMsg;
       fill.style.width = `${score}%`;
       fill.style.background = fillCol;
       const upPct = ((target - price) / price * 100).toFixed(1);

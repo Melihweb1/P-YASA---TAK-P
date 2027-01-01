@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=61" />
+  <link rel="stylesheet" href="/styles.css?v=62" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -432,6 +432,36 @@
         <!-- Çoklu Grafik (Split Screen) Alanı -->
         <div class="split-grid hidden" id="studioSplitGrid"></div>
 
+        <!-- AI Anlık Teknik Analiz Kartı (Grafiğin hemen üstünde — her ekranda anında görünür!) -->
+        <div class="ai-verdict-box ai-verdict-top hidden" id="aiVerdictBox">
+          <div class="ai-v-head">
+            <span class="ai-v-tag">AI ANALİZ SONUCU</span>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="ai-v-clear" id="aiGuideToggleBtn">Neye göre?</button>
+              <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="AI çizgilerini temizle">Kapat</button>
+            </div>
+          </div>
+          <div class="ai-v-top-row">
+            <div class="ai-v-main">
+              <span class="ai-v-badge" id="aiVerdictBadge">—</span>
+              <strong class="mono" id="aiVerdictScore">—</strong>
+            </div>
+            <p class="ai-v-plain" id="aiVerdictPlain">—</p>
+          </div>
+          <div class="score-track" style="margin:6px 0 9px"><div id="aiScoreFill" class="score-fill"></div></div>
+          <div class="ai-v-levels ai-v-levels-4" id="aiVerdictLevels"></div>
+          <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
+          <div class="ai-v-guide hidden" id="aiGuideBox">
+            <strong>Sistem nasıl karar verir? (Sade Anlatım)</strong>
+            <ul>
+              <li><b style="color:#0ecb81">ALINIR (66–100 puan):</b> Fiyatın yönü yukarı, ortalamaların üstünde ve aşırı şişmemiş. Risk/ödül dengesi uygun.</li>
+              <li><b style="color:#fcd535">BEKLE (42–65 puan):</b> Göstergeler kararsız (kimi yukarı kimi aşağı diyor). Acele etmeyip net yön beklemek daha güvenli.</li>
+              <li><b style="color:#f6465d">ALINMAZ (0–41 puan):</b> Düşüş baskısı güçlü veya fiyat çok yükselip şişmiş (tepeden alma riski). Şimdilik uzak durulur.</li>
+            </ul>
+            <p>Her analiz 6 göstergeyi birlikte puanlar: <b>Trend yönü</b>, <b>kısa vade gücü</b>, <b>şişme/ucuzluk durumu</b>, <b>hız (momentum)</b>, <b>ortalama maliyet</b> ve <b>bant sınırı</b>. Bilgi amaçlıdır; yatırım tavsiyesi değildir.</p>
+          </div>
+        </div>
+
         <!-- Ana Gövde: Sol Çizim Çubuğu + Grafik Tuvali + Sağ Analiz Paneli -->
         <div class="tv-body">
           <aside class="tv-left-rail" id="drawToolBar" aria-label="Çizim araçları">
@@ -461,22 +491,6 @@
           </div>
 
           <aside class="tv-right-panel">
-            <!-- AI Anlık Teknik Analiz Kartı -->
-            <div class="ai-verdict-box hidden" id="aiVerdictBox">
-              <div class="ai-v-head">
-                <span class="ai-v-tag">AI ANALİZ</span>
-                <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="AI çizgilerini temizle">Temizle</button>
-              </div>
-              <div class="ai-v-main">
-                <span class="ai-v-badge" id="aiVerdictBadge">—</span>
-                <strong class="mono" id="aiVerdictScore">—</strong>
-              </div>
-              <div class="score-track" style="margin:6px 0 8px"><div id="aiScoreFill" class="score-fill"></div></div>
-              <div class="ai-v-levels" id="aiVerdictLevels"></div>
-              <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
-              <div class="ai-v-foot">Bilgi amaçlı · Son karar her zaman sende (yatırım tavsiyesi değildir).</div>
-            </div>
-
             <div class="side-section">
               <div class="side-label">Sabah Analizi</div>
               <div class="side-signal-row">
@@ -1192,7 +1206,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=61"></script>
-  <script src="/app.js?v=61"></script>
+  <script src="/chart_studio.js?v=62"></script>
+  <script src="/app.js?v=62"></script>
 </body>
 </html>
