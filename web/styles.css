@@ -51,7 +51,8 @@ html, body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
-  overflow-x: hidden;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 /* ============ TradingView Kayan Piyasa Şeridi ============ */
@@ -1675,18 +1676,50 @@ kbd { background: var(--surface); border: 1px solid var(--line-strong); border-r
   .tv-leg-ohlc { font-size: 9.8px; }
   .tv-legend-row2 { font-size: 9.4px; gap: 6px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
   .tv-ind-popover { position: fixed; left: 12px; right: 12px; top: 88px; width: auto; max-height: 70vh; overflow-y: auto; }
-  /* Tablo sıkışma / üst üste binme koruması */
-  .data-table th, .data-table td { padding: 8px 8px; font-size: 11.6px; }
-  #view-portfolio .data-table { min-width: 720px; }
-  #view-analysis .data-table { min-width: 700px; }
-  #view-alarms .data-table { min-width: 540px; }
-  #verifyModal .data-table { min-width: 600px; }
-  #marketFundsTableCard .data-table { min-width: 600px; }
-  #unifiedFundsCard .data-table { min-width: 540px; }
+  /* Tablo sıkışma / üst üste binme koruması & sıfır sağa taşma */
+  html, body { width: 100%; max-width: 100%; overflow-x: clip !important; }
+  .app-shell, .view-pane, .panel-card, .table-card, .controls-card, .movers-bar, .summary-strip, .kpi-row-4 {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .ticker-tape { max-width: 100%; overflow: hidden; }
+  .table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .data-table { width: 100%; max-width: 100%; }
+  .data-table th, .data-table td { padding: 7px 6px; font-size: 11.2px; }
+  /* Yalnızca çok sütunlu Binance sanal işlem tabloları kendi içinde kaydırılsın, sayfa asla taşmasın */
+  #view-portfolio .data-table { min-width: 580px; }
+  #view-analysis .data-table { min-width: 0; width: 100%; }
+  #view-alarms .data-table { min-width: 0; width: 100%; }
+  #view-users .data-table { min-width: 0; width: 100%; }
+  #verifyModal .data-table { min-width: 0; width: 100%; }
+  #marketFundsTableCard .data-table { min-width: 0; width: 100%; }
+  #unifiedFundsCard .data-table { min-width: 0; width: 100%; }
+  #marketFundsTableCard .fund-subname, #unifiedFundsCard .fund-subname { max-width: 128px; }
+  #unifiedFundsCard th:nth-child(4), #unifiedFundsCard td:nth-child(4),
+  #marketFundsTableCard th:nth-child(4), #marketFundsTableCard td:nth-child(4) { display: none; }
+  .btn-cmp-chip { padding: 4px 7px !important; font-size: 11px !important; }
   #marketTableCard .col-action, #view-foreign .col-action { min-width: auto; }
   #marketTableCard .mini-chart-btn, #view-foreign .mini-chart-btn { padding: 4px 7px; font-size: 10.6px; }
-  .asset-name { max-width: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .col-fav { width: 28px !important; padding-left: 4px !important; padding-right: 0 !important; }
+  .fav-btn { font-size: 15px !important; padding: 2px !important; }
+  .asset-name { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .asset-symbol { font-size: 12.2px; }
+  .price-main { font-size: 12px; }
+  .change-pill { font-size: 10.6px; padding: 2.5px 6px; }
   .mnav-btn { font-size: 9.8px; padding: 7px 1px; }
+}
+@media (max-width: 480px) {
+  #marketTableCard th.col-action, #marketTableCard td.col-action { display: none; }
+  #marketFundsTableCard .fund-subname, #unifiedFundsCard .fund-subname { max-width: 104px; }
+  #unifiedFundsCard .btn-cmp-chip, #marketFundsTableCard .btn-cmp-chip { display: none; }
+  .unified-funds-head { flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px 12px; }
+  .fund-inline-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .fund-inline-toolbar .btn-row { justify-content: flex-start; flex-wrap: wrap; }
+  .search-box { padding: 6px 10px; min-height: 44px; }
+  .search-box input { font-size: 14px; }
+  .movers-bar { padding: 8px 10px; }
+  .mover-pill { padding: 3px 8px; font-size: 10.8px; }
 }
 @media (max-width: 560px) {
   .hide-sm { display: none; }
