@@ -357,7 +357,7 @@ def run_crypto_refresh_sync() -> None:
         updated = res.get("updated", 0)
         fired = check_alarms() if updated > 0 else []
         now = time.time()
-        if updated > 0 and (now - _LAST_PAPER_ORDER_CHECK) >= 8.0:
+        if updated > 0 and (now - _LAST_PAPER_ORDER_CHECK) >= 5.0:
             _LAST_PAPER_ORDER_CHECK = now
             try:
                 check_paper_orders_for_all_users()

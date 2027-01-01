@@ -2734,11 +2734,14 @@
             flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
           }
           if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
+          const isLocked = Number(p.stop_price) > 0 && Number(p.entry_price) > 0 && Number(p.stop_price) >= Number(p.entry_price);
           const stopTag = p.stop_mode === "trailing"
-            ? `<span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>`
-            : p.stop_mode === "breakeven"
-              ? `<span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>`
-              : "";
+            ? `<span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.45)">TRAIL</span>`
+            : p.stop_mode === "profit_lock"
+              ? `<span class="cat-dot" style="color:#4ade80;border-color:rgba(74,222,128,.5)">KÂR KİLİDİ</span>`
+              : p.stop_mode === "breakeven"
+                ? `<span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">BE+</span>`
+                : "";
           const entryTryUnit = usdTryNow > 0 ? (Number(p.entry_price) * usdTryNow) : 0;
           const feePaid = Number(p.fee_paid || 0);
           const netAfterFee = Number(p.unrealized_pnl || 0) - feePaid;
@@ -2774,8 +2777,8 @@
                 <small>Değer: ${fmtTry(p.market_value)}</small>
               </div>
               <div class="pos-stat">
-                <span>Stop / Hedef</span>
-                <strong style="color:#f87171">${fmtPrice(p.stop_price, "USD")}</strong>
+                <span>${isLocked ? "Kâr Kilidi / Hedef" : "Stop / Hedef"}</span>
+                <strong style="color:${isLocked ? "#4ade80" : "#f87171"}">${fmtPrice(p.stop_price, "USD")}</strong>
                 <small style="color:#34d399">Hedef: ${fmtPrice(p.target_price, "USD")}</small>
               </div>
             </div>
@@ -2868,9 +2871,21 @@
           const valHtml = `${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div>`;
           if (valTd.innerHTML !== valHtml) valTd.innerHTML = valHtml;
         }
+        const _fmtPaperStopHtml = (p) => {
+          const isLocked = Number(p.stop_price) > 0 && Number(p.entry_price) > 0 && Number(p.stop_price) >= Number(p.entry_price);
+          const stopColor = isLocked ? "var(--green-bright)" : "var(--red)";
+          const modeBadge = p.stop_mode === "trailing"
+            ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.45)">TRAIL</span>`
+            : p.stop_mode === "profit_lock"
+              ? ` <span class="cat-dot" style="color:#4ade80;border-color:rgba(74,222,128,.5)">KÂR KİLİDİ</span>`
+              : p.stop_mode === "breakeven"
+                ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">BE+</span>`
+                : "";
+          return `<span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, "USD")}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div>`;
+        };
         const stopTd = tr.querySelector(".pp-stop");
         if (stopTd) {
-          const stopHtml = `<span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div>`;
+          const stopHtml = _fmtPaperStopHtml(p);
           if (stopTd.innerHTML !== stopHtml) stopTd.innerHTML = stopHtml;
         }
         const pnlTd = tr.querySelector(".pp-pnl");
@@ -2889,13 +2904,22 @@
           flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
         }
         if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
+        const isLocked = Number(p.stop_price) > 0 && Number(p.entry_price) > 0 && Number(p.stop_price) >= Number(p.entry_price);
+        const stopColor = isLocked ? "var(--green-bright)" : "var(--red)";
+        const modeBadge = p.stop_mode === "trailing"
+          ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.45)">TRAIL</span>`
+          : p.stop_mode === "profit_lock"
+            ? ` <span class="cat-dot" style="color:#4ade80;border-color:rgba(74,222,128,.5)">KÂR KİLİDİ</span>`
+            : p.stop_mode === "breakeven"
+              ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">BE+</span>`
+              : "";
         return `<tr data-pos-sym="${esc(p.symbol)}">
         <td><strong>${esc(p.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(p.opened_at)}</div></td>
         <td class="num mono">${fmtQty(p.quantity)} <span style="font-size:10px;color:var(--text-dim)">${esc(p.symbol)}</span></td>
         <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
         <td class="num mono pp-live ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
         <td class="num mono pp-val">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
-        <td class="num mono pp-stop" style="font-size:11px"><span style="color:var(--red)">${fmtPrice(p.stop_price, "USD")}</span>${p.stop_mode === "trailing" ? ` <span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>` : p.stop_mode === "breakeven" ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>` : ""}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
+        <td class="num mono pp-stop" style="font-size:11px"><span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, "USD")}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
         <td class="num mono pp-pnl ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
@@ -3493,6 +3517,42 @@
       showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+    }
+  });
+
+  const paperLowRiskBtn = document.getElementById("paperLowRiskPresetBtn");
+  if (paperLowRiskBtn) paperLowRiskBtn.addEventListener("click", async () => {
+    if (paperLowRiskBtn.disabled) return;
+    const origTxt = paperLowRiskBtn.textContent;
+    paperLowRiskBtn.disabled = true;
+    paperLowRiskBtn.textContent = "Uygulanıyor…";
+    try {
+      const res = await apiFetch("/api/paper/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(_collectPaperConfigPayload({
+          auto_orders_enabled: true,
+          order_size_try: 15000,
+          max_positions: 5,
+          stop_loss_pct: 2.5,
+          take_profit_pct: 8.0,
+          daily_loss_limit_pct: 6.0,
+          breakeven_trigger_pct: 1.0,
+          trailing_stop_pct: 1.2,
+        })),
+      });
+      const jd = await res.json().catch(() => ({}));
+      if (res.ok && jd.summary) {
+        renderPaperTrading(jd.summary, true);
+        showToast("🛡️ Kâr Kilidi Modu aktif! +%1'de zarar sıfırlanır, hedefin %60'ında yarısı satılır, sert düşüşte kârda çıkılır.");
+      } else {
+        showToast(jd.error || "Mod uygulanamadı.");
+      }
+    } catch {
+      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+    } finally {
+      paperLowRiskBtn.disabled = false;
+      paperLowRiskBtn.textContent = origTxt;
     }
   });
 

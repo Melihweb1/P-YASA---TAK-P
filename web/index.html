@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=74" />
+  <link rel="stylesheet" href="/styles.css?v=75" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -607,12 +607,13 @@
           </label>
           <label>İşlem Tutarı (₺)<input type="number" id="paperOrderSize" class="tv-select" min="500" step="500" value="15000" /></label>
           <label>Maks. Pozisyon<input type="number" id="paperMaxPos" class="tv-select" min="1" max="20" value="5" /></label>
-          <label>Stop-Loss (%)<input type="number" id="paperSlPct" class="tv-select" min="0.5" max="50" step="0.5" value="4" /></label>
+          <label>Stop-Loss (%)<input type="number" id="paperSlPct" class="tv-select" min="0.5" max="50" step="0.5" value="2.5" /></label>
           <label>Take-Profit (%)<input type="number" id="paperTpPct" class="tv-select" min="0.5" max="200" step="0.5" value="8" /></label>
-          <label>Kill-Switch (%)<input type="number" id="paperDllPct" class="tv-select" min="1" max="50" step="0.5" value="8" /></label>
-          <label title="Bu % kârda stop otomatik başabaşa çekilir (0 = kapalı)">Başabaş (%)<input type="number" id="paperBePct" class="tv-select" min="0" max="50" step="0.5" value="3" /></label>
-          <label title="Zirveden bu % düşüşte kârı koruyarak satar (0 = kapalı)">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.5" value="3" /></label>
+          <label>Kill-Switch (%)<input type="number" id="paperDllPct" class="tv-select" min="1" max="50" step="0.5" value="6" /></label>
+          <label title="Bu % kârda stop hemen alış+komisyon üstüne (+%0.35 net kâr) kilitlenir">Başabaş (%)<input type="number" id="paperBePct" class="tv-select" min="0" max="50" step="0.2" value="1" /></label>
+          <label title="Zirveden bu % düşüşte sert düşüşe girmeden kârda satar">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.2" value="1.2" /></label>
           <button type="submit" class="ghost-btn">Ayarları Kaydet</button>
+          <button type="button" class="ghost-btn" id="paperLowRiskPresetBtn" style="border-color:rgba(38,166,154,.55);color:#5eead4" title="SL %2.5 · TP %8 · Başabaş %1.0 · Trailing %1.2 · İşlem 15.000 ₺ · Oto Emirler Açık">🛡️ Kâr Kilidi Modu</button>
         </form>
         </div>
 
@@ -1588,7 +1589,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=74"></script>
-  <script src="/app.js?v=74"></script>
+  <script src="/chart_studio.js?v=75"></script>
+  <script src="/app.js?v=75"></script>
 </body>
 </html>
