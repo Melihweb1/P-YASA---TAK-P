@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=63" />
+  <link rel="stylesheet" href="/styles.css?v=64" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -1444,6 +1444,40 @@
     </div>
   </div>
 
+  <!-- TradingView Tarzı Akıllı Sembol Arama Modalı -->
+  <div class="modal-backdrop hidden" id="tvSearchModal" role="dialog" aria-modal="true" aria-label="Sembol Arama">
+    <div class="modal-panel tvs-panel">
+      <div class="tvs-head">
+        <div>
+          <h3>Hızlı Arama</h3>
+          <p id="tvsSub">Önce ne aramak istediğini seç, sonra yaz — anında açalım</p>
+        </div>
+        <button type="button" class="modal-close" data-close="tvSearchModal">✕</button>
+      </div>
+
+      <div class="tvs-step-label">1. Önce tür seç:</div>
+      <div class="tvs-cats" id="tvsCatBar">
+        <button type="button" class="tvs-cat active" data-tvscat="all">Tümü</button>
+        <button type="button" class="tvs-cat" data-tvscat="bist100">Hisse (BIST)</button>
+        <button type="button" class="tvs-cat" data-tvscat="coin">Coin</button>
+        <button type="button" class="tvs-cat" data-tvscat="funds">Fon (TEFAS)</button>
+        <button type="button" class="tvs-cat" data-tvscat="yabanci">Yabancı</button>
+        <button type="button" class="tvs-cat" data-tvscat="altin">Altın &amp; Maden</button>
+        <button type="button" class="tvs-cat" data-tvscat="doviz">Döviz</button>
+        <button type="button" class="tvs-cat" data-tvscat="endeks">Endeks</button>
+      </div>
+
+      <div class="tvs-input-wrap">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input type="text" id="tvsInput" autocomplete="off" spellcheck="false" placeholder="Tümü içinde ara (örn: THYAO, BTC, MAC, Altın)…" />
+        <button type="button" class="clear-btn hidden" id="tvsClearBtn">✕</button>
+      </div>
+
+      <div class="tvs-meta" id="tvsMeta">—</div>
+      <div class="tvs-results" id="tvsResults"></div>
+    </div>
+  </div>
+
   <!-- Kâr / Zarar Dağılımı Modal -->
   <div class="modal-backdrop hidden" id="pnlBreakdownModal" role="dialog" aria-modal="true">
     <div class="modal-panel" style="max-width:560px">
@@ -1460,7 +1494,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=63"></script>
-  <script src="/app.js?v=63"></script>
+  <script src="/chart_studio.js?v=64"></script>
+  <script src="/app.js?v=64"></script>
 </body>
 </html>

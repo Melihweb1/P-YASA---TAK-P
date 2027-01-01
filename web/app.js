@@ -3242,8 +3242,228 @@
     eduChecklist.addEventListener("change", refreshChecklist);
   }
 
+  // TradingView Tarzı Akıllı Arama Modalı (önce tür seç, sonra anında ara)
+  const tvsModal = document.getElementById("tvSearchModal");
+  const tvsInput = document.getElementById("tvsInput");
+  const tvsClearBtn = document.getElementById("tvsClearBtn");
+  const tvsResults = document.getElementById("tvsResults");
+  const tvsMeta = document.getElementById("tvsMeta");
+  const tvsCatBar = document.getElementById("tvsCatBar");
+  let tvsCat = "all";
+  let tvsLastItems = [];
+
+  const TVS_PLACEHOLDERS = {
+    all: "Tümü içinde ara (örn: THYAO, BTC, MAC, Altın)…",
+    bist100: "BIST hissesi ara (örn: THYAO, ASELS, TUPRS)…",
+    coin: "Coin ara (örn: BTC, ETH, SOL, UNI)…",
+    funds: "TEFAS fonu ara (örn: MAC, AFT, TCA, PPN)…",
+    yabanci: "Yabancı hisse ara (örn: AAPL, NVDA, ASML, Samsung)…",
+    altin: "Altın veya maden ara (örn: Gram, Çeyrek, Ons, Gümüş)…",
+    doviz: "Döviz ara (örn: USD, EUR, GBP, CHF)…",
+    endeks: "Endeks ara (örn: XU100, SPX, NDX, DAX)…",
+  };
+  const TVS_CAT_LABELS = {
+    bist30: "BIST", bist100: "BIST", coin: "COIN", altin: "ALTIN",
+    doviz: "DÖVİZ", abd: "ABD", yabanci: "YABANCI", endeks: "ENDEKS", funds: "FON",
+  };
+
+  async function ensureFundsLoadedForSearch() {
+    if (Array.isArray(state.allFundsCache) && state.allFundsCache.length) return state.allFundsCache;
+    try {
+      const res = await fetch("/api/funds?category=all&q=&sort=investor_count&dir=desc");
+      if (res.ok) {
+        const d = await res.json();
+        state.allFundsCache = d.items || [];
+        return state.allFundsCache;
+      }
+    } catch {}
+    return [];
+  }
+
+  function renderTvsResults() {
+    if (!tvsResults) return;
+    const q = (tvsInput?.value || "").trim();
+    const qn = normTr(q);
+    if (tvsClearBtn) tvsClearBtn.classList.toggle("hidden", !q);
+
+    const out = [];
+    if (tvsCat !== "funds") {
+      const assets = state.allAssets || [];
+      assets.forEach((a) => {
+        const cats = Array.isArray(a.categories) ? a.categories : [a.primary_category];
+        if (tvsCat !== "all") {
+          if (tvsCat === "bist100") {
+            if (!cats.includes("bist100") && !cats.includes("bist30")) return;
+          } else if (!cats.includes(tvsCat) && a.primary_category !== tvsCat) {
+            return;
+          }
+        }
+        if (qn) {
+          const hay = normTr(`${a.symbol} ${a.name} ${a.primary_category || ""}`);
+          if (!qn.split(/\s+/).every((tok) => hay.includes(tok))) return;
+        }
+        out.push({
+          kind: "asset",
+          symbol: a.symbol,
+          name: a.name,
+          tag: TVS_CAT_LABELS[a.primary_category] || "PİYASA",
+          price: fmtPrice(a.price, a.currency),
+          chg: a.change_pct,
+          favKey: a.symbol,
+        });
+      });
+    }
+    if (tvsCat === "all" || tvsCat === "funds") {
+      const funds = state.allFundsCache || [];
+      funds.forEach((f) => {
+        if (qn) {
+          const hay = normTr(`${f.code} ${f.name} ${f.founder || ""} ${f.category || ""}`);
+          if (!qn.split(/\s+/).every((tok) => hay.includes(tok))) return;
+        }
+        const r1m = f.returns ? f.returns["1m"] : null;
+        out.push({
+          kind: "fund",
+          symbol: f.code,
+          name: f.name,
+          tag: "FON",
+          price: fmtFundPrice(f.price),
+          chg: r1m,
+          favKey: fundFavKey(f.code),
+        });
+      });
+    }
+
+    const shown = out.slice(0, 60);
+    tvsLastItems = shown;
+    if (tvsMeta) {
+      tvsMeta.textContent = `${out.length} sonuç${out.length > shown.length ? ` (ilk ${shown.length})` : ""} · Enter ile ilk sonucu aç`;
+    }
+    if (!shown.length) {
+      tvsResults.innerHTML = `<div class="tvs-empty">Bu kategoride <strong>"${esc(q)}"</strong> bulunamadı. Yukarıdan başka bir tür seçebilirsin.</div>`;
+      return;
+    }
+    tvsResults.innerHTML = shown.map((it) => {
+      const isFav = state.favorites.has(it.favKey);
+      const hasChg = it.chg !== null && it.chg !== undefined && !Number.isNaN(Number(it.chg));
+      const chgHtml = hasChg ? `<span class="tvs-row-chg ${chgCls(it.chg)}">${fmtPct(it.chg)}</span>` : "";
+      return `<div class="tvs-row" data-tvs-kind="${it.kind}" data-tvs-sym="${esc(it.symbol)}">
+        <button type="button" class="fav-btn ${isFav ? "active" : ""}" data-tvs-fav="${esc(it.favKey)}" title="Favoriye ekle / çıkar">${isFav ? "★" : "☆"}</button>
+        <div class="tvs-row-main">
+          <div class="tvs-row-top">
+            <strong>${esc(it.symbol)}</strong>
+            <span class="cat-dot">${esc(it.tag)}</span>
+          </div>
+          <div class="tvs-row-name">${esc(it.name)}</div>
+        </div>
+        <div class="tvs-row-right">
+          <span class="tvs-row-price">${it.price}</span>
+          ${chgHtml}
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function openTvsModal(presetCat = null) {
+    if (!tvsModal) return;
+    if (presetCat) tvsCat = presetCat;
+    if (tvsCatBar) {
+      tvsCatBar.querySelectorAll(".tvs-cat").forEach((b) => b.classList.toggle("active", b.dataset.tvscat === tvsCat));
+    }
+    if (tvsInput) {
+      tvsInput.placeholder = TVS_PLACEHOLDERS[tvsCat] || TVS_PLACEHOLDERS.all;
+    }
+    tvsModal.classList.remove("hidden");
+    renderTvsResults();
+    ensureFundsLoadedForSearch().then(() => {
+      if (!tvsModal.classList.contains("hidden")) renderTvsResults();
+    });
+    setTimeout(() => tvsInput?.focus(), 40);
+  }
+
+  function closeTvsModal() {
+    if (tvsModal) tvsModal.classList.add("hidden");
+  }
+
+  function activateTvsItem(kind, sym) {
+    closeTvsModal();
+    if (kind === "fund") openFundModal(sym, false);
+    else switchView("studio", sym);
+  }
+
+  if (tvsModal) {
+    tvsModal.addEventListener("click", (e) => {
+      if (e.target === tvsModal || e.target.closest('[data-close="tvSearchModal"]')) {
+        closeTvsModal();
+        return;
+      }
+      const favBtn = e.target.closest("[data-tvs-fav]");
+      if (favBtn) {
+        e.stopPropagation();
+        const k = favBtn.dataset.tvsFav;
+        state.favorites.has(k) ? state.favorites.delete(k) : state.favorites.add(k);
+        saveFavorites();
+        renderFilterBars();
+        renderTvsResults();
+        if (state.view === "markets") fetchAssets();
+        return;
+      }
+      const row = e.target.closest(".tvs-row");
+      if (row) activateTvsItem(row.dataset.tvsKind, row.dataset.tvsSym);
+    });
+  }
+  if (tvsCatBar) {
+    tvsCatBar.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tvs-cat");
+      if (!btn) return;
+      tvsCat = btn.dataset.tvscat;
+      tvsCatBar.querySelectorAll(".tvs-cat").forEach((b) => b.classList.toggle("active", b === btn));
+      if (tvsInput) {
+        tvsInput.placeholder = TVS_PLACEHOLDERS[tvsCat] || TVS_PLACEHOLDERS.all;
+        tvsInput.focus();
+      }
+      renderTvsResults();
+    });
+  }
+  if (tvsInput) {
+    tvsInput.addEventListener("input", renderTvsResults);
+    tvsInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && tvsLastItems.length) {
+        e.preventDefault();
+        activateTvsItem(tvsLastItems[0].kind, tvsLastItems[0].symbol);
+      }
+    });
+  }
+  if (tvsClearBtn) {
+    tvsClearBtn.addEventListener("click", () => {
+      if (tvsInput) { tvsInput.value = ""; tvsInput.focus(); }
+      renderTvsResults();
+    });
+  }
+  // Piyasalar ve Fonlar arama kutusuna tıklanınca TradingView arama modalını aç
+  if (el.searchInput) {
+    el.searchInput.addEventListener("click", () => {
+      if (!el.searchInput.value) {
+        const initCat = ["coin", "bist100", "bist30", "funds", "yabanci", "altin", "doviz", "endeks"].includes(state.category)
+          ? (state.category === "bist30" ? "bist100" : state.category)
+          : "all";
+        openTvsModal(initCat);
+      }
+    });
+  }
+  if (el.fundsSearchInput) {
+    el.fundsSearchInput.addEventListener("click", () => {
+      if (!el.fundsSearchInput.value) openTvsModal("funds");
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      openTvsModal("all");
+      return;
+    }
     if (e.key === "Escape") {
+      if (tvsModal && !tvsModal.classList.contains("hidden")) { closeTvsModal(); return; }
       el.verifyModal.classList.add("hidden");
       el.mobileModal.classList.add("hidden");
       if (dhModal) dhModal.classList.add("hidden");
@@ -3255,10 +3475,8 @@
       else if (state.view === "foreign" && state.fQuery) { state.fQuery = ""; el.foreignSearchInput.value = ""; el.foreignClearBtn.classList.add("hidden"); fetchForeign(); }
       else if (state.view === "analysis" && state.aQuery) { state.aQuery = ""; el.analysisSearchInput.value = ""; el.analysisClearBtn.classList.add("hidden"); fetchAnalysis(); }
     } else if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
-      if (state.view === "markets" && state.category === "funds") { e.preventDefault(); el.fundsSearchInput.focus(); }
-      else if (state.view === "markets") { e.preventDefault(); el.searchInput.focus(); }
-      else if (state.view === "foreign") { e.preventDefault(); el.foreignSearchInput.focus(); }
-      else if (state.view === "analysis") { e.preventDefault(); el.analysisSearchInput.focus(); }
+      e.preventDefault();
+      openTvsModal(state.category === "funds" ? "funds" : "all");
     }
   });
 
