@@ -52,6 +52,8 @@ def fetch_yahoo_ohlc(source_symbol: str, range_str: str = "3mo") -> list[dict]:
             if not res:
                 continue
             r0 = res[0]
+            meta_ccy = str((r0.get("meta") or {}).get("currency") or "").strip()
+            price_scale = 0.01 if meta_ccy in ("GBp", "GBX") else 1.0
             ts_list = r0.get("timestamp") or []
             q = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
             opens = q.get("open") or []
@@ -71,10 +73,10 @@ def fetch_yahoo_ohlc(source_symbol: str, range_str: str = "3mo") -> list[dict]:
                 dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
                 out.append({
                     "date": dt,
-                    "open": float(op),
-                    "high": float(hi),
-                    "low": float(lo),
-                    "close": float(cl),
+                    "open": float(op) * price_scale,
+                    "high": float(hi) * price_scale,
+                    "low": float(lo) * price_scale,
+                    "close": float(cl) * price_scale,
                     "volume": float(vol or 0.0),
                 })
             # Aynı gün tekrar eden satırları sonuncusuyla tekilleştir

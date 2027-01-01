@@ -157,6 +157,9 @@ def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
                 continue
             r0 = result[0]
             meta = r0.get("meta") or {}
+            # Londra Borsası (.L) gibi kaynaklarda Yahoo GBp (peni = 1/100 GBP) döndürebilir.
+            meta_ccy = str(meta.get("currency") or "").strip()
+            price_scale = 0.01 if (meta_ccy in ("GBp", "GBX") and asset["currency"] == "GBP") else 1.0
             timestamps = r0.get("timestamp") or []
             quotes = ((r0.get("indicators") or {}).get("quote") or [{}])[0]
             closes = quotes.get("close") or []
@@ -169,12 +172,15 @@ def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
             for idx, ts in enumerate(timestamps):
                 c = closes[idx] if idx < len(closes) else None
                 if c is not None and c > 0:
+                    c_val = float(c) * price_scale
                     dt_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
-                    sparkline.append({"date": dt_str, "value": float(c)})
-                    valid_closes.append(float(c))
+                    sparkline.append({"date": dt_str, "value": c_val})
+                    valid_closes.append(c_val)
 
             price = meta.get("regularMarketPrice")
-            if price is None and valid_closes:
+            if price is not None:
+                price = float(price) * price_scale
+            elif valid_closes:
                 price = valid_closes[-1]
             if price is None:
                 last_err = "no price"
@@ -183,21 +189,28 @@ def fetch_yahoo_asset(asset: dict) -> tuple[str, dict | None, str | None]:
             # Yahoo chart meta.chartPreviousClose sometimes points to start of range (1mo),
             # so use meta.previousClose or penultimate daily close for accurate 1-day change.
             prev_close = meta.get("previousClose")
-            if prev_close is None or prev_close <= 0:
+            if prev_close is not None and prev_close > 0:
+                prev_close = float(prev_close) * price_scale
+            else:
                 if len(valid_closes) >= 2:
                     prev_close = valid_closes[-2]
                 else:
-                    prev_close = meta.get("chartPreviousClose")
+                    raw_cpc = meta.get("chartPreviousClose")
+                    prev_close = float(raw_cpc) * price_scale if raw_cpc else None
 
             day_high = meta.get("regularMarketDayHigh")
-            if day_high is None and highs:
+            if day_high is not None:
+                day_high = float(day_high) * price_scale
+            elif highs:
                 last_h = next((h for h in reversed(highs) if h is not None), None)
-                day_high = last_h
+                day_high = float(last_h) * price_scale if last_h is not None else None
 
             day_low = meta.get("regularMarketDayLow")
-            if day_low is None and lows:
+            if day_low is not None:
+                day_low = float(day_low) * price_scale
+            elif lows:
                 last_l = next((l for l in reversed(lows) if l is not None), None)
-                day_low = last_l
+                day_low = float(last_l) * price_scale if last_l is not None else None
 
             volume = meta.get("regularMarketVolume")
             if volume is None and volumes:

@@ -1208,7 +1208,16 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
             if auto_ord_stats["updated"]:
                 note_parts.append(f"{auto_ord_stats['updated']} oto emir güncellendi")
             if not note_parts:
-                note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
+                cur_open_cnt = conn.execute(
+                    "SELECT COUNT(*) FROM paper_positions WHERE owner = ?",
+                    (acc["owner"],),
+                ).fetchone()[0]
+                if float(acc["cash"]) < 250.0 and cur_open_cnt > 0:
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — nakit tükendi, açık pozisyon takip ediliyor")
+                elif cur_open_cnt >= int(acc["max_positions"]):
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — maks. pozisyon dolu, açık pozisyonlar takip ediliyor")
+                else:
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
             note = " · ".join(note_parts)
             conn.execute(
                 "UPDATE paper_accounts SET last_run_at = ?, last_note = ?, updated_at = ? WHERE owner = ?",
