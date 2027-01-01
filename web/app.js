@@ -3734,7 +3734,7 @@
     const submitBtn = document.getElementById("paperOrderSubmitBtn");
     if (submitBtn && !submitBtn.disabled) {
       submitBtn.className = `po-submit-btn ${isBuy ? "is-buy" : "is-sell"}`;
-      const sLbl = sym || "COİN";
+      const sLbl = sym || "COIN";
       const actMap = {
         "BUY:MARKET": `${sLbl} — Piyasa Alımı Yap`,
         "BUY:LIMIT": `${sLbl} — Limit Alım Emri Ver`,
