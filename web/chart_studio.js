@@ -379,8 +379,10 @@
       st.candles = data.candles || [];
       st.analysis = data.analysis || null;
       st.cachedInd = st.candles.length ? computeIndicators(st.candles) : null;
-      st.viewStart = 0;
-      st.viewEnd = Math.max(0, st.candles.length - 1);
+      const n = st.candles.length;
+      const initialBars = st.range === "1mo" ? n : Math.min(n, 48);
+      st.viewStart = Math.max(0, n - initialBars);
+      st.viewEnd = Math.max(0, n - 1);
 
       const curr = data.asset.currency || "TRY";
       e.title.textContent = `${data.asset.symbol} · ${data.asset.name}`;
@@ -1127,35 +1129,48 @@
       draw();
     }, { passive: false });
 
-    // Pan & Click
+    // Sol tık basılı tutarak TradingView gibi sağa/sola kaydırma (Pan)
+    e.canvas.style.cursor = st.tool === "cursor" ? "grab" : "crosshair";
     e.canvas.addEventListener("mousedown", (evt) => {
+      if (evt.button !== 0) return;
       if (st.tool === "cursor") {
+        evt.preventDefault();
         st.isPanning = true;
         st.panStartX = evt.clientX;
         st.panOrigStart = st.viewStart;
         st.panOrigEnd = st.viewEnd;
         e.canvas.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
       }
     });
     window.addEventListener("mouseup", () => {
-      if (st.isPanning) { st.isPanning = false; if (st.tool === "cursor") els().canvas.style.cursor = "grab"; }
+      if (st.isPanning) {
+        st.isPanning = false;
+        document.body.style.userSelect = "";
+        if (st.tool === "cursor") els().canvas.style.cursor = "grab";
+      }
+    });
+    window.addEventListener("mousemove", (evt) => {
+      if (!st.isPanning || !st.bounds || !st.candles.length) return;
+      const dx = evt.clientX - st.panStartX;
+      const span = st.panOrigEnd - st.panOrigStart;
+      if (span >= st.candles.length - 1) return;
+      const shift = -Math.round((dx / st.bounds.plotW) * Math.max(1, span));
+      let ns = st.panOrigStart + shift, ne = ns + span;
+      const n = st.candles.length;
+      if (ns < 0) { ns = 0; ne = span; }
+      if (ne > n - 1) { ne = n - 1; ns = Math.max(0, n - 1 - span); }
+      st.viewStart = ns; st.viewEnd = ne;
+      draw();
     });
     e.canvas.addEventListener("mousemove", (evt) => {
       if (!st.bounds || !st.candles.length) return;
       const r = e.canvas.getBoundingClientRect();
       st.hoverX = evt.clientX - r.left; st.hoverY = evt.clientY - r.top;
-      if (st.isPanning) {
-        const dx = evt.clientX - st.panStartX;
-        const span = st.panOrigEnd - st.panOrigStart;
-        const shift = -Math.round((dx / st.bounds.plotW) * Math.max(1, span));
-        let ns = st.panOrigStart + shift, ne = ns + span;
-        const n = st.candles.length;
-        if (ns < 0) { ns = 0; ne = span; }
-        if (ne > n - 1) { ne = n - 1; ns = Math.max(0, n - 1 - span); }
-        st.viewStart = ns; st.viewEnd = ne;
+      if (!st.isPanning) {
+        showLegendAt(st.bounds.idxAtX(st.hoverX));
+        draw();
       }
-      showLegendAt(st.bounds.idxAtX(st.hoverX));
-      draw();
     });
     e.canvas.addEventListener("mouseleave", () => { st.hoverX = -1; st.hoverY = -1; draw(); });
     e.canvas.addEventListener("dblclick", resetView);
