@@ -292,7 +292,7 @@ html, body {
 .dh-warn-table .num { text-align: right; }
 
 @media (max-width: 768px) {
-  .health-pill { justify-self: center; order: 2; padding: 5px 11px; }
+  .health-pill { justify-self: center; padding: 5px 11px; }
   .paper-perf-panel { grid-template-columns: 1fr; }
   .dh-grid { grid-template-columns: 1fr; }
 }
