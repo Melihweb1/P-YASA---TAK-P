@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=66" />
+  <link rel="stylesheet" href="/styles.css?v=67" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -528,46 +528,76 @@
       </div>
 
       <!-- Sanal Otomatik İşlem Botu (Paper Trading — %100 Risksiz) -->
-      <div class="panel-card paper-card" style="margin-bottom:16px">
+      <div class="panel-card paper-card" style="margin-bottom:14px">
         <div class="coin-scan-head">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">
-              <div class="panel-title" style="margin-bottom:0">Sanal Hesap &amp; Otomatik İşlem Botu (100.000 ₺)</div>
+              <div class="panel-title" style="margin-bottom:0">Sanal Hesap</div>
               <span class="btc-regime neutral" id="paperStatusBadge">YÜKLENİYOR…</span>
             </div>
-            <p class="coin-scan-sub" id="paperMetaText">Gerçek para kullanmaz · Canlı Binance fiyatı, komisyon, destek/direnç Stop-Loss &amp; Take-Profit ve grafikte AL/SAT işaretçileri.</p>
+            <p class="coin-scan-sub" id="paperMetaText">Risksiz deneme hesabı · Önce burada test et, sonra kendi borsanda uygula.</p>
           </div>
           <div class="btn-row">
-            <button type="button" class="btn-solid" id="paperRunBtn" style="padding:6px 13px">Sinyal Turu Çalıştır</button>
-            <button type="button" class="ghost-btn danger" id="paperResetBtn">Sıfırla (100.000 ₺)</button>
+            <button type="button" class="btn-solid" id="paperRunBtn" style="padding:7px 14px">Sinyal Turu Çalıştır</button>
           </div>
         </div>
 
-        <div class="kpi-row-4" id="paperKpis" style="margin:10px 0"></div>
-
-        <!-- Bakiye Eğrisi & Performans Karnesi -->
-        <div class="paper-perf-panel" id="paperPerfPanel">
-          <div class="paper-curve-box">
-            <div class="paper-perf-head">
-              <span>Bakiye Eğrisi (₺)</span>
-              <strong class="mono" id="paperCurveEnd">—</strong>
-            </div>
-            <div class="paper-curve-svg-wrap" id="paperEquityChart"></div>
-          </div>
-          <div class="paper-perf-stats" id="paperPerfStats"></div>
-        </div>
+        <div class="kpi-row-4" id="paperKpis" style="margin:12px 0 6px"></div>
 
         <div class="paper-run-banner hidden" id="paperRunBanner"></div>
 
-        <!-- Binance / TradingView Tarzı Sade Alt Sekmeler -->
-        <div class="pro-subtabs" id="paperSubtabs" role="tablist" aria-label="Sanal hesap bölümleri">
+        <!-- Sade Binance / Apple Stocks Alt Sekmeleri -->
+        <div class="pro-subtabs" id="paperSubtabs" role="tablist" aria-label="Portföy bölümleri">
           <button type="button" class="pro-subtab active" data-ptab="positions">Pozisyonlar</button>
-          <button type="button" class="pro-subtab" data-ptab="trade">Al / Sat &amp; Risk</button>
+          <button type="button" class="pro-subtab" data-ptab="trade">Al / Sat</button>
+          <button type="button" class="pro-subtab" data-ptab="perf">Performans &amp; Lig</button>
           <button type="button" class="pro-subtab" data-ptab="bot">Bot Ayarları</button>
           <button type="button" class="pro-subtab" data-ptab="history">Geçmiş</button>
+          <button type="button" class="pro-subtab" data-ptab="real">Gerçek Portföy</button>
+        </div>
+
+        <div class="paper-tab-pane hidden" data-ptab-pane="perf">
+          <div class="paper-perf-panel" id="paperPerfPanel">
+            <div class="paper-curve-box">
+              <div class="paper-perf-head">
+                <span>Bakiye Eğrisi (₺)</span>
+                <strong class="mono" id="paperCurveEnd">—</strong>
+              </div>
+              <div class="paper-curve-svg-wrap" id="paperEquityChart"></div>
+            </div>
+            <div class="paper-perf-stats" id="paperPerfStats"></div>
+          </div>
+
+          <!-- Sanal Lig (Liderlik Tablosu) -->
+          <div id="leaderboardCard" style="margin-top:12px">
+            <div class="po-head" style="margin-bottom:8px">
+              <div>
+                <div class="po-title">Sanal Lig — Risk Yönetimi Sıralaması</div>
+                <div style="font-size:11.2px;color:var(--text-dim);margin-top:2px">Yalnızca sanal % getiri görünür · Gerçek paranız kendi borsanızda kalır.</div>
+              </div>
+              <span class="scope-badge" id="lbCountBadge">—</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:48px">Sıra</th>
+                    <th>Kullanıcı</th>
+                    <th class="num">Getiri (%)</th>
+                    <th class="num hide-sm">Kazanma</th>
+                    <th class="num hide-sm">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody id="leaderboardTbody"><tr><td colspan="5" class="table-message">Yükleniyor…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
         </div>
 
         <div class="paper-tab-pane hidden" data-ptab-pane="bot">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
+          <button type="button" class="ghost-btn danger" id="paperResetBtn">Hesabı Sıfırla (100.000 ₺)</button>
+        </div>
         <form id="paperConfigForm" class="paper-cfg-grid">
           <label class="toggle-chip"><input type="checkbox" id="paperEnabled" /><span>Otomatik Çalıştır</span></label>
           <label class="toggle-chip" title="Açık pozisyonlara kademeli %50 Kâr Al + Başabaş + Stop emirleri ve güçlü coinlere dip alım emirleri otomatik kurar"><input type="checkbox" id="paperAutoOrders" checked /><span>Otomatik Emirler</span></label>
@@ -765,85 +795,53 @@
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- Sanal Lig (Liderlik Tablosu — Herkesin 100.000 ₺ Deneme Hesabı) -->
-      <div class="panel-card" id="leaderboardCard" style="margin-bottom:16px">
-        <div class="po-head" style="margin-bottom:10px">
-          <div>
-            <div class="po-title">Sanal Lig — Risk Yönetimi Sıralaması</div>
-            <div style="font-size:11.4px;color:var(--text-dim);margin-top:2px">Yalnızca sanal deneme hesaplarının % getirisi görünür · Gerçek paranız hep kendi borsanızda kalır.</div>
-          </div>
-          <span class="scope-badge" id="lbCountBadge">—</span>
         </div>
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th style="width:48px">Sıra</th>
-                <th>Kullanıcı</th>
-                <th class="num">Getiri (%)</th>
-                <th class="num hide-sm">Kazanma</th>
-                <th class="num hide-sm">İşlem</th>
-              </tr>
-            </thead>
-            <tbody id="leaderboardTbody"><tr><td colspan="5" class="table-message">Yükleniyor…</td></tr></tbody>
-          </table>
-        </div>
-      </div>
 
-      <div class="section-head" style="margin-top:8px">
-        <div>
-          <h3 style="margin:0;font-size:15px">Gerçek Portföy Takibi</h3>
-          <p style="margin:2px 0 0;font-size:11.6px;color:var(--text-dim)">Kendi gerçek alımlarını manuel ekleyip anlık TRY değerleme ve kâr/zarar takibi yap.</p>
-        </div>
-      </div>
-
-      <div class="kpi-row-4" id="portfolioKpis"></div>
-
-      <div class="two-col-grid">
-        <div class="panel-card">
-          <div class="panel-title">Varlık Ekle</div>
-          <form class="inline-form-col" id="portfolioForm">
-            <div class="form-row-2">
-              <label>Varlık<select id="pfSymbolSelect" required></select></label>
-              <label>Adet / Miktar<input type="number" step="any" min="0.00000001" id="pfQtyInput" placeholder="örn: 10" required /></label>
+        <div class="paper-tab-pane hidden" data-ptab-pane="real">
+          <div class="kpi-row-4" id="portfolioKpis"></div>
+          <div class="two-col-grid">
+            <div class="panel-card" style="background:#0d1015">
+              <div class="panel-title">Varlık Ekle</div>
+              <form class="inline-form-col" id="portfolioForm">
+                <div class="form-row-2">
+                  <label>Varlık<select id="pfSymbolSelect" required></select></label>
+                  <label>Adet / Miktar<input type="number" step="any" min="0.00000001" id="pfQtyInput" placeholder="örn: 10" required /></label>
+                </div>
+                <div class="form-row-2">
+                  <label>Alış Maliyeti<input type="number" step="any" min="0.00000001" id="pfCostInput" placeholder="örn: 310.50" required /></label>
+                  <label>Not<input type="text" id="pfNoteInput" placeholder="isteğe bağlı" /></label>
+                </div>
+                <button type="submit" class="btn-solid">Portföye Ekle</button>
+              </form>
             </div>
-            <div class="form-row-2">
-              <label>Alış Maliyeti<input type="number" step="any" min="0.00000001" id="pfCostInput" placeholder="örn: 310.50" required /></label>
-              <label>Not<input type="text" id="pfNoteInput" placeholder="isteğe bağlı" /></label>
+            <div class="panel-card" style="background:#0d1015">
+              <div class="panel-title">Dağılım</div>
+              <div class="donut-layout">
+                <canvas id="portfolioDonut" width="168" height="168"></canvas>
+                <div class="donut-legend" id="portfolioLegend"></div>
+              </div>
             </div>
-            <button type="submit" class="btn-solid">Portföye Ekle</button>
-          </form>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-title">Dağılım</div>
-          <div class="donut-layout">
-            <canvas id="portfolioDonut" width="168" height="168"></canvas>
-            <div class="donut-legend" id="portfolioLegend"></div>
           </div>
-        </div>
-      </div>
-
-      <div class="table-card" style="margin-top:12px">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Varlık</th>
-                <th class="num">Adet</th>
-                <th class="num">Maliyet</th>
-                <th class="num">Güncel</th>
-                <th class="num">Değer (₺)</th>
-                <th class="num">K / Z (₺)</th>
-                <th class="num">K / Z (%)</th>
-                <th class="num hide-md">Ağırlık</th>
-                <th class="col-action"></th>
-              </tr>
-            </thead>
-            <tbody id="portfolioTbody"></tbody>
-          </table>
+          <div class="table-card" style="margin-top:12px">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Varlık</th>
+                    <th class="num">Adet</th>
+                    <th class="num">Maliyet</th>
+                    <th class="num">Güncel</th>
+                    <th class="num">Değer (₺)</th>
+                    <th class="num">K / Z (₺)</th>
+                    <th class="num">K / Z (%)</th>
+                    <th class="num hide-md">Ağırlık</th>
+                    <th class="col-action"></th>
+                  </tr>
+                </thead>
+                <tbody id="portfolioTbody"></tbody>
+              </table>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -1494,7 +1492,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=66"></script>
-  <script src="/app.js?v=66"></script>
+  <script src="/chart_studio.js?v=67"></script>
+  <script src="/app.js?v=67"></script>
 </body>
 </html>

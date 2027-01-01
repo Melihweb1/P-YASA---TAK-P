@@ -1714,7 +1714,6 @@
         ["Boştaki Para (Nakit)", fmtTry(k.cash), `%${cashPct.toFixed(1)} boşta · alıma hazır`, "", "kpi-cash-idle"],
         ["İşlemdeki Para", fmtTry(k.positions_value), `%${inTradePct.toFixed(1)} işlemde · ${openCnt} açık coin`, "", "kpi-in-trade"],
         ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)}`, `${fmtPct(k.net_pnl_pct)} · Detay için tıkla ▸`, chgCls(k.net_pnl), "kpi-pnl-click"],
-        ["Kazanma Oranı", `%${k.win_rate_pct}`, `${k.win_trades}/${k.closed_trades} işlem · Kom.: ${fmtTry(k.total_fees)}`, "", ""],
       ].map(([lbl, val, sub, cls, extra]) => `<div class="kpi-card ${extra}" ${extra === "kpi-pnl-click" ? 'id="paperPnlCard" role="button" tabindex="0" title="Elindeki coinlerin kâr / zarar dökümünü gör"' : ""}><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
       const pnlCard = document.getElementById("paperPnlCard");
       if (pnlCard) {

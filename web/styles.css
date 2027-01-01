@@ -2401,10 +2401,10 @@ body {
 
 .toast { border-color: #f0b90b !important; }
 
-/* Sanal Hesap 5'li Net Para Dağılım Kartları */
+/* Sanal Hesap 4'lü Sade Para Kartları */
 #paperKpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 #paperKpis .kpi-hero-total {
