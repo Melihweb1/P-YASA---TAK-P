@@ -463,12 +463,38 @@ def auto_refresh_loop() -> None:
 def apply_security_headers(handler: BaseHTTPRequestHandler) -> None:
     handler.send_header("X-Content-Type-Options", "nosniff")
     handler.send_header("X-Frame-Options", "DENY")
+    handler.send_header("X-XSS-Protection", "1; mode=block")
     handler.send_header("Referrer-Policy", "no-referrer")
-    handler.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    handler.send_header("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
+    if handler.headers.get("X-Forwarded-Proto", "").lower() == "https":
+        handler.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     handler.send_header(
         "Content-Security-Policy",
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
     )
+
+
+_REG_RATE_LOCK = threading.Lock()
+_REG_ATTEMPTS: dict[str, list[float]] = {}
+_RESERVED_USERNAMES = {
+    "admin", "administrator", "root", "system", "support", "destek",
+    "mod", "moderator", "owner", "kurucu", "api", "null", "undefined",
+}
+
+
+def _check_register_rate(ip: str, limit: int = 5, window_sec: int = 3600) -> bool:
+    """Aynı IP'den saatte en fazla `limit` yeni kayıt izni verir (spam/bot koruması)."""
+    now = time.time()
+    with _REG_RATE_LOCK:
+        hits = [t for t in _REG_ATTEMPTS.get(ip, []) if now - t < window_sec]
+        if len(hits) >= limit:
+            _REG_ATTEMPTS[ip] = hits
+            return False
+        hits.append(now)
+        _REG_ATTEMPTS[ip] = hits
+        if len(_REG_ATTEMPTS) > 1024:
+            _REG_ATTEMPTS.clear()
+        return True
 
 
 _CACHE_LOCK = threading.Lock()
@@ -578,8 +604,9 @@ def serve_static(handler: BaseHTTPRequestHandler, rel_path: str, has_version: bo
     if not clean or clean == "/":
         clean = "index.html"
 
-    full_path = os.path.normpath(os.path.join(WEB_DIR, clean))
-    if not full_path.startswith(os.path.normpath(WEB_DIR)) or not os.path.isfile(full_path):
+    web_root = os.path.normpath(WEB_DIR)
+    full_path = os.path.normpath(os.path.join(web_root, clean))
+    if not (full_path == web_root or full_path.startswith(web_root + os.sep)) or not os.path.isfile(full_path):
         send_json(handler, {"error": "Dosya bulunamadı"}, status=404)
         return
 
@@ -643,8 +670,15 @@ class AppHandler(BaseHTTPRequestHandler):
         return
 
     def _client_ip(self) -> str:
-        fwd = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-        return fwd or (self.client_address[0] if self.client_address else "unknown")
+        # Render/proxy arkasında sahte X-Forwarded-For başlığıyla kilit aşmayı önle:
+        # önce X-Real-IP, yoksa X-Forwarded-For'un en sağdaki (proxy tarafından eklenen) IP'si
+        real_ip = self.headers.get("X-Real-IP", "").strip()
+        if real_ip:
+            return real_ip
+        parts = [p.strip() for p in self.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+        if parts:
+            return parts[-1]
+        return self.client_address[0] if self.client_address else "unknown"
 
     def _is_https(self) -> bool:
         return self.headers.get("X-Forwarded-Proto", "").lower() == "https"
@@ -1178,6 +1212,9 @@ class AppHandler(BaseHTTPRequestHandler):
             if lock_rem > 0:
                 send_json(self, {"error": f"Çok fazla deneme. {lock_rem} saniye sonra tekrar deneyin."}, status=429)
                 return
+            if not _check_register_rate(ip, limit=5, window_sec=3600):
+                send_json(self, {"error": "Bu bağlantıdan saatte en fazla 5 hesap oluşturulabilir. Lütfen daha sonra deneyin."}, status=429)
+                return
             try:
                 import re as _re
                 body = read_json_body(self)
@@ -1186,6 +1223,9 @@ class AppHandler(BaseHTTPRequestHandler):
                 password_confirm = str(body.get("password_confirm", password))
                 if not _re.fullmatch(r"[a-z0-9._-]{3,24}", username):
                     send_json(self, {"error": "Kullanıcı adı 3–24 karakter olmalı (küçük harf, rakam, nokta, alt çizgi)."}, status=400)
+                    return
+                if username in _RESERVED_USERNAMES:
+                    send_json(self, {"error": "Bu kullanıcı adı sistem tarafından ayrılmış. Başka bir ad dene."}, status=400)
                     return
                 if password != password_confirm:
                     send_json(self, {"error": "Şifreler birbiriyle eşleşmiyor."}, status=400)
