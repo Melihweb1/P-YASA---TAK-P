@@ -2061,6 +2061,36 @@ body {
 #paperKpis .kpi-in-trade {
   border-left: 3px solid #fcd535 !important;
 }
+#paperKpis .kpi-pnl-click {
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+#paperKpis .kpi-pnl-click:hover {
+  transform: translateY(-1px);
+  border-color: rgba(240, 185, 11, 0.55) !important;
+  background: #171b22 !important;
+}
+.pnl-coin-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: #0d1015;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 3px solid var(--line-strong);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.pnl-coin-row.is-up { border-left-color: #0ecb81; }
+.pnl-coin-row.is-down { border-left-color: #f6465d; }
+.pnl-coin-row:hover { border-color: rgba(240, 185, 11, 0.45); background: #151921; }
+.pnl-coin-left strong { display: block; font-size: 14px; color: #f8fafc; }
+.pnl-coin-left small { display: block; font-size: 11px; color: var(--text-muted); margin-top: 2px; font-family: var(--font-mono); }
+.pnl-coin-right { text-align: right; flex-shrink: 0; }
+.pnl-coin-right strong { display: block; font-size: 14px; font-family: var(--font-mono); }
+.pnl-coin-right span { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; font-family: var(--font-mono); }
 @media (max-width: 980px) {
   #paperKpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

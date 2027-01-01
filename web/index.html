@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=58" />
+  <link rel="stylesheet" href="/styles.css?v=59" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -1159,9 +1159,23 @@
     </div>
   </div>
 
+  <!-- Kâr / Zarar Dağılımı Modal -->
+  <div class="modal-backdrop hidden" id="pnlBreakdownModal" role="dialog" aria-modal="true">
+    <div class="modal-panel" style="max-width:560px">
+      <div class="modal-head">
+        <div>
+          <h3>Kâr / Zarar Dağılımı</h3>
+          <p id="pnlModalSub">Elinde bulunan coinlerin canlı kâr / zarar durumu</p>
+        </div>
+        <button type="button" class="modal-close" data-close="pnlBreakdownModal">✕</button>
+      </div>
+      <div id="pnlModalBody" class="dh-body">—</div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=58"></script>
-  <script src="/app.js?v=58"></script>
+  <script src="/chart_studio.js?v=59"></script>
+  <script src="/app.js?v=59"></script>
 </body>
 </html>

@@ -1712,9 +1712,49 @@
         ["Toplam Sanal Portföy", fmtTry(k.total_equity), `Başlangıç: ${fmtTry(k.initial_cash)}`, "", "kpi-hero-total"],
         ["Boştaki Para (Nakit)", fmtTry(k.cash), `%${cashPct.toFixed(1)} boşta · alıma hazır`, "", "kpi-cash-idle"],
         ["İşlemdeki Para", fmtTry(k.positions_value), `%${inTradePct.toFixed(1)} işlemde · ${openCnt} açık coin`, "", "kpi-in-trade"],
-        ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)}`, fmtPct(k.net_pnl_pct), chgCls(k.net_pnl), ""],
+        ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)}`, `${fmtPct(k.net_pnl_pct)} · Detay için tıkla ▸`, chgCls(k.net_pnl), "kpi-pnl-click"],
         ["Kazanma Oranı", `%${k.win_rate_pct}`, `${k.win_trades}/${k.closed_trades} işlem · Kom.: ${fmtTry(k.total_fees)}`, "", ""],
-      ].map(([lbl, val, sub, cls, extra]) => `<div class="kpi-card ${extra}"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
+      ].map(([lbl, val, sub, cls, extra]) => `<div class="kpi-card ${extra}" ${extra === "kpi-pnl-click" ? 'id="paperPnlCard" role="button" tabindex="0" title="Elindeki coinlerin kâr / zarar dökümünü gör"' : ""}><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
+      const pnlCard = document.getElementById("paperPnlCard");
+      if (pnlCard) {
+        const openPnl = () => {
+          const modal = document.getElementById("pnlBreakdownModal");
+          const body = document.getElementById("pnlModalBody");
+          const sub = document.getElementById("pnlModalSub");
+          if (!modal || !body) return;
+          const posList = d.positions || [];
+          if (sub) sub.textContent = `${posList.length} açık coin · Toplam Net K/Z: ${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)} (${fmtPct(k.net_pnl_pct)})`;
+          const summaryHtml = `<div class="dh-grid">
+            <div class="dh-card"><span>Açık Coin K / Z</span><strong class="mono ${chgCls(k.unrealized_pnl)}">${k.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(k.unrealized_pnl)}</strong><em>Canlı fiyata göre anlık</em></div>
+            <div class="dh-card"><span>Kapanan İşlem K / Z</span><strong class="mono ${chgCls(k.realized_pnl)}">${k.realized_pnl >= 0 ? "+" : ""}${fmtTry(k.realized_pnl)}</strong><em>Komisyon toplamı: ${fmtTry(k.total_fees)}</em></div>
+          </div>`;
+          const rowsHtml = !posList.length
+            ? `<div class="pos-empty-card">Şu an elinde açık sanal coin yok.</div>`
+            : posList.map((p) => {
+                const up = Number(p.unrealized_pnl || 0) >= 0;
+                return `<div class="pnl-coin-row ${up ? "is-up" : "is-down"}" data-pnl-sym="${esc(p.symbol)}" title="Grafiği aç">
+                  <div class="pnl-coin-left">
+                    <strong>${esc(p.symbol)} <span style="font-size:11px;color:var(--text-dim);font-weight:500">· ${fmtQty(p.quantity)} adet</span></strong>
+                    <small>${fmtPrice(p.entry_price, "USD")} → ${fmtPrice(p.live_price, "USD")} · ${fmtTry(p.market_value)}</small>
+                  </div>
+                  <div class="pnl-coin-right">
+                    <strong class="${up ? "text-green" : "text-red"}">${up ? "+" : ""}${fmtTry(p.unrealized_pnl)}</strong>
+                    <span class="${up ? "up" : "down"}">${fmtPct(p.unrealized_pct)}</span>
+                  </div>
+                </div>`;
+              }).join("");
+          body.innerHTML = `${summaryHtml}<div style="display:flex;flex-direction:column;gap:8px">${rowsHtml}</div>`;
+          body.querySelectorAll("[data-pnl-sym]").forEach((row) => {
+            row.addEventListener("click", () => {
+              modal.classList.add("hidden");
+              switchView("studio", row.dataset.pnlSym);
+            });
+          });
+          modal.classList.remove("hidden");
+        };
+        pnlCard.addEventListener("click", openPnl);
+        pnlCard.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPnl(); } });
+      }
     }
 
     // Bakiye Eğrisi (SVG) ve Performans Karnesi
@@ -3148,11 +3188,21 @@
     });
   }
 
+  const pnlModal = document.getElementById("pnlBreakdownModal");
+  if (pnlModal) {
+    pnlModal.addEventListener("click", (e) => {
+      if (e.target === pnlModal || e.target.closest('[data-close="pnlBreakdownModal"]')) {
+        pnlModal.classList.add("hidden");
+      }
+    });
+  }
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       el.verifyModal.classList.add("hidden");
       el.mobileModal.classList.add("hidden");
       if (dhModal) dhModal.classList.add("hidden");
+      if (pnlModal) pnlModal.classList.add("hidden");
       if (el.fundModal) el.fundModal.classList.add("hidden");
       if (el.fundCompareModal) el.fundCompareModal.classList.add("hidden");
       if (state.view === "markets" && state.category === "funds" && state.fundQuery) { state.fundQuery = ""; el.fundsSearchInput.value = ""; el.fundsClearBtn.classList.add("hidden"); fetchFunds(); }
