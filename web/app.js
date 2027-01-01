@@ -322,6 +322,8 @@
       fetchPaperTrading(!state.paperSummary);
       fetchPortfolio();
       fetchLeaderboard();
+      if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities();
+      if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
     }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "users") { fetchAdminUsers(); }
@@ -2508,14 +2510,21 @@
       if (enEl) enEl.checked = Boolean(cfg.enabled);
       const aoEl = document.getElementById("paperAutoOrders");
       if (aoEl) aoEl.checked = cfg.auto_orders_enabled !== false;
+      const seEl = document.getElementById("paperSmartEntry");
+      if (seEl) seEl.checked = cfg.smart_entry_filter !== false;
+      const dcaEl = document.getElementById("paperDcaEnabled");
+      if (dcaEl) dcaEl.checked = cfg.dca_enabled !== false;
+      const noEl = document.getElementById("paperNotifyOpp");
+      if (noEl) noEl.checked = cfg.notify_opportunities !== false;
       setVal("paperTf", cfg.timeframe || "1h");
       setVal("paperOrderSize", cfg.order_size_try ?? cfg.order_size_usd);
       setVal("paperMaxPos", cfg.max_positions);
       setVal("paperSlPct", cfg.stop_loss_pct);
       setVal("paperTpPct", cfg.take_profit_pct);
       setVal("paperDllPct", cfg.daily_loss_limit_pct);
-      setVal("paperBePct", cfg.breakeven_trigger_pct ?? 3);
-      setVal("paperTrPct", cfg.trailing_stop_pct ?? 3);
+      setVal("paperBePct", cfg.breakeven_trigger_pct ?? 1);
+      setVal("paperTrPct", cfg.trailing_stop_pct ?? 1.2);
+      setVal("paperTimeStopMin", cfg.time_stop_min ?? 60);
     }
 
     const kpiEl = document.getElementById("paperKpis");
@@ -3083,9 +3092,179 @@
       if (state.view === "portfolio") fetchPaperTrading(false);
     }, 6000);
 
+    function sendBrowserNotification(title, body, tag = "") {
+      try {
+        if (typeof window === "undefined" || !("Notification" in window)) return;
+        if (Notification.permission !== "granted") return;
+        const n = new Notification(title, {
+          body: body || "",
+          icon: "/icon-192.png",
+          badge: "/icon-192.png",
+          tag: tag || undefined,
+          renotify: Boolean(tag),
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          if (typeof switchView === "function") switchView("portfolio");
+          if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("opportunities");
+          n.close();
+        };
+      } catch {}
+    }
+
+    function syncBrowserNotifButton() {
+      const btn = document.getElementById("enableBrowserNotifBtn");
+      if (!btn) return;
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        btn.textContent = "🔔 Tarayıcı Bildirimi Yok";
+        btn.disabled = true;
+        return;
+      }
+      if (Notification.permission === "granted") {
+        btn.textContent = "✅ Bildirimler Açık";
+        btn.classList.add("is-granted");
+      } else if (Notification.permission === "denied") {
+        btn.textContent = "🔕 Tarayıcıda Engelli";
+        btn.classList.remove("is-granted");
+      } else {
+        btn.textContent = "🔔 Bildirimleri Aç";
+        btn.classList.remove("is-granted");
+      }
+    }
+    window._syncBrowserNotifButton = syncBrowserNotifButton;
+
+    function fmtOppCountdown(sec) {
+      if (sec == null || !Number.isFinite(Number(sec))) return "—";
+      const s = Math.max(0, Math.round(Number(sec)));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return m > 0 ? `${m} dk ${r} sn` : `${r} sn`;
+    }
+
+    function renderCoinOpportunities(data) {
+      if (!data) return;
+      const live = Array.isArray(data.live_buys) ? data.live_buys : [];
+      const hist = Array.isArray(data.history) ? data.history : [];
+      const badge = document.getElementById("paperOppBadge");
+      if (badge) {
+        badge.textContent = String(live.length);
+        badge.classList.toggle("hidden", live.length === 0);
+      }
+      const ivBadge = document.getElementById("oppIntervalBadge");
+      if (ivBadge && data.interval_sec) {
+        ivBadge.textContent = `Her ${Math.max(1, Math.round(Number(data.interval_sec) / 60))} dk`;
+      }
+      const metaEl = document.getElementById("oppScanMeta");
+      if (metaEl) {
+        metaEl.textContent = data.running
+          ? "⏳ 40 Binance coini şu an taranıyor…"
+          : `40 Binance coini otomatik taranıyor · Sonraki kontrol: ${fmtOppCountdown(data.next_scan_in_sec)}`;
+      }
+      const liveCnt = document.getElementById("oppLiveCount");
+      if (liveCnt) liveCnt.textContent = live.length ? `${live.length} aktif fırsat` : "Şu an temiz fırsat yok";
+      const histCnt = document.getElementById("oppHistCount");
+      if (histCnt) histCnt.textContent = hist.length ? `Son ${hist.length} kayıt` : "Kayıt yok";
+
+      const liveGrid = document.getElementById("oppLiveGrid");
+      if (liveGrid) {
+        if (!live.length) {
+          liveGrid.innerHTML = `<div class="pos-empty-card">Şu an Düşen Bıçak &amp; FOMO filtresinden geçen alınabilir coin yok. Radar her 5 dakikada kontrol edip fırsat bulduğunda bildirim gönderecek.</div>`;
+        } else {
+          liveGrid.innerHTML = live.map((it) => {
+            const sym = String(it.symbol || "").toUpperCase();
+            const tfLbl = it.timeframe === "1d" ? "1G" : "1S";
+            const pr = Number(it.price || 0);
+            const tp = Number(it.target_price || 0);
+            const sl = Number(it.stop_price || 0);
+            const upPct = (pr > 0 && tp > pr) ? ((tp - pr) / pr * 100) : null;
+            const sc = Math.round(Number(it.score || 0));
+            const rsi = it.rsi14 != null ? Number(it.rsi14).toFixed(0) : "—";
+            return `<div class="opp-card">
+              <div class="opp-card-top">
+                <div class="opp-card-sym">
+                  <strong>${esc(sym)}</strong>
+                  <span class="opp-tf-pill">${tfLbl}</span>
+                </div>
+                <span class="opp-score-pill">Skor ${sc}</span>
+              </div>
+              <div class="opp-card-metrics">
+                <div><span>Fiyat</span><strong class="mono">${fmtPrice(pr, "USD")}</strong></div>
+                <div><span>Hedef</span><strong class="mono pos">${tp > 0 ? fmtPrice(tp, "USD") : "—"}${upPct ? ` (+%${upPct.toFixed(1)})` : ""}</strong></div>
+                <div><span>Stop / RSI</span><strong class="mono">${sl > 0 ? fmtPrice(sl, "USD") : "—"} · RSI ${rsi}</strong></div>
+              </div>
+              <div class="opp-card-reason">${esc(it.reasons || "Çoklu indikatör alım onayı")}</div>
+              <div class="opp-card-actions">
+                <button type="button" class="btn-solid opp-buy-btn" data-opp-buy="${esc(sym)}">Hemen Al</button>
+                <button type="button" class="ghost-btn opp-chart-btn" data-opp-chart="${esc(sym)}">Grafik</button>
+              </div>
+            </div>`;
+          }).join("");
+
+          liveGrid.querySelectorAll("[data-opp-buy]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const sym = btn.dataset.oppBuy;
+              const symSel = document.getElementById("paperOrderSym");
+              if (symSel) {
+                symSel.value = sym;
+                symSel.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              const sideBuy = document.getElementById("paperSideBuy");
+              if (sideBuy) sideBuy.click();
+              if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
+              showToast(`${sym} alım paneline yüklendi.`);
+            });
+          });
+          liveGrid.querySelectorAll("[data-opp-chart]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const sym = btn.dataset.oppChart;
+              if (typeof openChartStudio === "function") openChartStudio(sym);
+            });
+          });
+        }
+      }
+
+      const histList = document.getElementById("oppHistoryList");
+      if (histList) {
+        if (!hist.length) {
+          histList.innerHTML = `<div class="pos-empty-card">Tarayıcı yeni alınabilir coin bulduğunda bildirim geçmişi burada birikecek.</div>`;
+        } else {
+          histList.innerHTML = hist.slice(0, 15).map((h) => {
+            const sym = String(h.symbol || "").toUpperCase();
+            const tfLbl = h.timeframe === "1d" ? "1G" : "1S";
+            const sc = Math.round(Number(h.score || 0));
+            return `<div class="opp-hist-row">
+              <div class="opp-hist-left">
+                <div class="opp-hist-head">
+                  <strong>${esc(sym)}</strong>
+                  <span class="opp-tf-pill">${tfLbl}</span>
+                  <span class="opp-score-pill">Skor ${sc}</span>
+                  <span class="opp-hist-time">${fmtTime(h.created_at)}</span>
+                </div>
+                <div class="opp-hist-reason">${esc(h.reasons || "")}</div>
+              </div>
+              <div class="opp-hist-right mono">
+                <div>${fmtPrice(h.price, "USD")}</div>
+                ${h.target_price ? `<small class="pos">→ ${fmtPrice(h.target_price, "USD")}</small>` : ""}
+              </div>
+            </div>`;
+          }).join("");
+        }
+      }
+    }
+
+    async function fetchCoinOpportunities() {
+      try {
+        const res = await fetch("/api/coin-opportunities?limit=20", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        renderCoinOpportunities(data);
+      } catch {}
+    }
+    window._fetchCoinOpportunities = fetchCoinOpportunities;
+
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
-      if (document.hidden || isUserInteracting()) return;
+      if (isUserInteracting()) return;
       try {
         const res = await fetch(`/api/refresh-status?alert_seq=${state.alertSeq}`, { cache: "no-store" });
         if (res.status === 401) { window.location.replace("/login.html"); return; }
@@ -3096,10 +3275,25 @@
         if (st.latest_alert_seq > state.alertSeq) state.alertSeq = st.latest_alert_seq;
         if (Array.isArray(st.new_alerts) && st.new_alerts.length) {
           playAlertChime();
-          st.new_alerts.forEach((ev) => showToast(`🔔 ${ev.title}: ${ev.message}`));
+          let hasOpp = false;
+          let hasBot = false;
+          st.new_alerts.forEach((ev) => {
+            const icon = ev.kind === "opportunity" ? "🟢" : (ev.kind === "bot" ? "🤖" : "🔔");
+            showToast(`${icon} ${ev.title}: ${ev.message}`);
+            sendBrowserNotification(`${icon} ${ev.title}`, ev.message, ev.id || ev.symbol || "");
+            if (ev.kind === "opportunity") hasOpp = true;
+            if (ev.kind === "bot") hasBot = true;
+          });
           fetchMeta();
           if (state.view === "alarms") fetchAlarms();
+          if (hasOpp) fetchCoinOpportunities();
+          if (hasBot && state.view === "portfolio") fetchPaperTrading(false);
         }
+        if (st.coin_scan_version && st.coin_scan_version !== state.coinScanVersion) {
+          state.coinScanVersion = st.coin_scan_version;
+          fetchCoinOpportunities();
+        }
+        if (document.hidden) return;
         if (st.crosscheck_version && st.crosscheck_version !== state.crosscheckVersion) {
           state.crosscheckVersion = st.crosscheck_version;
           fetchMeta();
@@ -3505,71 +3699,111 @@
     return {
       enabled: Boolean(document.getElementById("paperEnabled")?.checked),
       auto_orders_enabled: document.getElementById("paperAutoOrders") ? Boolean(document.getElementById("paperAutoOrders").checked) : true,
+      smart_entry_filter: document.getElementById("paperSmartEntry") ? Boolean(document.getElementById("paperSmartEntry").checked) : true,
+      dca_enabled: document.getElementById("paperDcaEnabled") ? Boolean(document.getElementById("paperDcaEnabled").checked) : true,
+      notify_opportunities: document.getElementById("paperNotifyOpp") ? Boolean(document.getElementById("paperNotifyOpp").checked) : true,
       timeframe: document.getElementById("paperTf")?.value || "1h",
       order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
       max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
-      stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 4),
+      stop_loss_pct: Number(document.getElementById("paperSlPct")?.value || 2),
       take_profit_pct: Number(document.getElementById("paperTpPct")?.value || 8),
-      daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 8),
-      breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 3),
-      trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 3),
+      daily_loss_limit_pct: Number(document.getElementById("paperDllPct")?.value || 6),
+      breakeven_trigger_pct: Number(document.getElementById("paperBePct")?.value ?? 1),
+      trailing_stop_pct: Number(document.getElementById("paperTrPct")?.value ?? 1.2),
+      time_stop_min: Number(document.getElementById("paperTimeStopMin")?.value ?? 60),
       ...overrides,
     };
   }
 
-  const paperEnabledEl = document.getElementById("paperEnabled");
-  if (paperEnabledEl) paperEnabledEl.addEventListener("change", async () => {
-    const nextChecked = Boolean(paperEnabledEl.checked);
-    paperEnabledEl.disabled = true;
-    try {
-      const res = await apiFetch("/api/paper/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(_collectPaperConfigPayload({ enabled: nextChecked })),
-      });
-      const jd = await res.json().catch(() => ({}));
-      if (res.ok && jd.summary) {
-        renderPaperTrading(jd.summary, true);
-        showToast(nextChecked ? "Otomatik işlem botu AÇILDI ve kaydedildi!" : "Otomatik işlem botu duraklatıldı.");
-      } else {
-        paperEnabledEl.checked = !nextChecked;
-        showToast(jd.error || "Ayar kaydedilemedi.");
+  function _bindInstantPaperToggle(elId, fieldKey, msgOn, msgOff) {
+    const chk = document.getElementById(elId);
+    if (!chk) return;
+    chk.addEventListener("change", async () => {
+      const nextChecked = Boolean(chk.checked);
+      chk.disabled = true;
+      try {
+        const res = await apiFetch("/api/paper/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(_collectPaperConfigPayload({ [fieldKey]: nextChecked })),
+        });
+        const jd = await res.json().catch(() => ({}));
+        if (res.ok && jd.summary) {
+          renderPaperTrading(jd.summary, true);
+          showToast(nextChecked ? msgOn : msgOff);
+        } else {
+          chk.checked = !nextChecked;
+          showToast(jd.error || "Ayar kaydedilemedi.");
+        }
+      } catch {
+        chk.checked = !nextChecked;
+        showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+      } finally {
+        chk.disabled = false;
       }
-    } catch {
-      paperEnabledEl.checked = !nextChecked;
-      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
-    } finally {
-      paperEnabledEl.disabled = false;
-    }
-  });
+    });
+  }
 
-  const paperAutoOrdersEl = document.getElementById("paperAutoOrders");
-  if (paperAutoOrdersEl) paperAutoOrdersEl.addEventListener("change", async () => {
-    const nextChecked = Boolean(paperAutoOrdersEl.checked);
-    paperAutoOrdersEl.disabled = true;
-    try {
-      const res = await apiFetch("/api/paper/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(_collectPaperConfigPayload({ auto_orders_enabled: nextChecked })),
-      });
-      const jd = await res.json().catch(() => ({}));
-      if (res.ok && jd.summary) {
-        renderPaperTrading(jd.summary, true);
-        showToast(nextChecked
-          ? "Otomatik emirler AÇILDI — kademeli TP/SL ve dip alım emirleri hazırlandı!"
-          : "Otomatik emirler kapatıldı (manuel emirlerin korundu).");
-      } else {
-        paperAutoOrdersEl.checked = !nextChecked;
-        showToast(jd.error || "Ayar kaydedilemedi.");
+  _bindInstantPaperToggle("paperEnabled", "enabled", "Otomatik işlem botu AÇILDI ve kaydedildi!", "Otomatik işlem botu duraklatıldı.");
+  _bindInstantPaperToggle("paperAutoOrders", "auto_orders_enabled", "Otomatik emirler AÇILDI — kademeli TP/SL ve dip alım emirleri hazırlandı!", "Otomatik emirler kapatıldı (manuel emirlerin korundu).");
+  _bindInstantPaperToggle("paperSmartEntry", "smart_entry_filter", "Düşen Bıçak & FOMO giriş filtresi AÇILDI.", "Düşen Bıçak giriş filtresi kapatıldı.");
+  _bindInstantPaperToggle("paperDcaEnabled", "dca_enabled", "2 Parçalı Kademeli Alım (Akıllı DCA) AÇILDI.", "2 Parçalı Kademeli Alım kapatıldı.");
+  _bindInstantPaperToggle("paperNotifyOpp", "notify_opportunities", "Alınabilir coin fırsat & bot bildirimleri AÇILDI.", "Fırsat bildirimleri sessize alındı.");
+
+  const enableNotifBtn = document.getElementById("enableBrowserNotifBtn");
+  if (enableNotifBtn) {
+    if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
+    enableNotifBtn.addEventListener("click", async () => {
+      if (typeof window === "undefined" || !("Notification" in window)) {
+        showToast("Bu tarayıcı sistem bildirimlerini desteklemiyor (uygulama içi + Telegram aktif).");
+        return;
       }
-    } catch {
-      paperAutoOrdersEl.checked = !nextChecked;
-      showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
-    } finally {
-      paperAutoOrdersEl.disabled = false;
-    }
-  });
+      try {
+        const perm = await Notification.requestPermission();
+        if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
+        if (perm === "granted") {
+          showToast("✅ Bildirimler açıldı! Yeni alınabilir coin çıktığında anında haber verilecek.");
+          try {
+            new Notification("🟢 Fırsat Bildirimleri Aktif", {
+              body: "Bot her 5 dakikada alınabilir coin tarayıp anında bildirim gönderecek.",
+              icon: "/icon-192.png",
+            });
+          } catch {}
+        } else {
+          showToast("Bildirim izni verilmedi — tarayıcı ayarlarından açabilirsin.");
+        }
+      } catch {
+        showToast("Bildirim izni istenemedi.");
+      }
+    });
+  }
+
+  const oppScanNowBtn = document.getElementById("oppScanNowBtn");
+  if (oppScanNowBtn) {
+    oppScanNowBtn.addEventListener("click", async () => {
+      if (oppScanNowBtn.disabled) return;
+      const orig = oppScanNowBtn.textContent;
+      oppScanNowBtn.disabled = true;
+      oppScanNowBtn.textContent = "⏳ Taranıyor…";
+      try {
+        const res = await apiFetch("/api/coin-opportunities/scan", { method: "POST" });
+        if (res.ok) {
+          showToast("🔍 40 Binance coini taranıyor, fırsat çıkınca anında bildirilecek…");
+          setTimeout(() => { if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities(); }, 3500);
+          setTimeout(() => { if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities(); }, 8000);
+        } else {
+          showToast("Tarama başlatılamadı, birazdan tekrar dene.");
+        }
+      } catch {
+        showToast("Sunucuya ulaşılamadı.");
+      } finally {
+        setTimeout(() => {
+          oppScanNowBtn.disabled = false;
+          oppScanNowBtn.textContent = orig;
+        }, 2200);
+      }
+    });
+  }
 
   const paperCfgForm = document.getElementById("paperConfigForm");
   if (paperCfgForm) paperCfgForm.addEventListener("submit", async (e) => {
@@ -3584,7 +3818,7 @@
         body: JSON.stringify(_collectPaperConfigPayload()),
       });
       const jd = await res.json().catch(() => ({}));
-      if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Sanal bot ve otomatik emir ayarları kaydedildi."); }
+      if (res.ok && jd.summary) { renderPaperTrading(jd.summary); showToast("Pro Bot ve otomatik emir ayarları kaydedildi."); }
       else showToast(jd.error || "Kaydedilemedi.");
     } catch {
       showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
@@ -3598,26 +3832,32 @@
     if (paperLowRiskBtn.disabled) return;
     const origTxt = paperLowRiskBtn.textContent;
     paperLowRiskBtn.disabled = true;
-    paperLowRiskBtn.textContent = "Uygulanıyor…";
+    paperLowRiskBtn.textContent = "Aktifleştiriliyor…";
     try {
       const res = await apiFetch("/api/paper/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(_collectPaperConfigPayload({
+          enabled: true,
           auto_orders_enabled: true,
+          smart_entry_filter: true,
+          dca_enabled: true,
+          notify_opportunities: true,
+          timeframe: "1h",
           order_size_try: 15000,
           max_positions: 5,
-          stop_loss_pct: 2.5,
+          stop_loss_pct: 2.0,
           take_profit_pct: 8.0,
           daily_loss_limit_pct: 6.0,
           breakeven_trigger_pct: 1.0,
           trailing_stop_pct: 1.2,
+          time_stop_min: 60,
         })),
       });
       const jd = await res.json().catch(() => ({}));
       if (res.ok && jd.summary) {
         renderPaperTrading(jd.summary, true);
-        showToast("🛡️ Kâr Kilidi Modu aktif! +%1'de zarar sıfırlanır, hedefin %60'ında yarısı satılır, sert düşüşte kârda çıkılır.");
+        showToast("🛡️ En İyi Bot (Pro) AÇILDI! Düşen bıçak filtresi, 2 parçalı alım, 60dk zaman stopu, +%1 kâr kilidi ve 5dk fırsat bildirimi aktif.");
       } else {
         showToast(jd.error || "Mod uygulanamadı.");
       }
@@ -4028,6 +4268,10 @@
       document.querySelectorAll("[data-ptab-pane]").forEach((p) => {
         p.classList.toggle("hidden", p.dataset.ptabPane !== tabName);
       });
+      if (tabName === "opportunities") {
+        if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities();
+        if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
+      }
     }
     window._switchPaperSubtab = switchPaperSubtab;
     document.querySelectorAll("#paperSubtabs .pro-subtab").forEach((btn) => {

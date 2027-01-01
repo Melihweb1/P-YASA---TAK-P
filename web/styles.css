@@ -3506,3 +3506,443 @@ body {
   #view-markets.mkt-v2 .mkt-movers-card { grid-template-columns: 1fr; }
   .mkt-mover-col + .mkt-mover-col { padding-left: 0; border-left: none; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.07); }
 }
+
+/* ============================================================================
+   v77 — PRO BOT, SÜREKLİ FIRSAT RADARI & MOBİL ÖNCELİKLİ DUYARLI TASARIM
+   ============================================================================ */
+.opp-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.2);
+  color: #34e09b;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.opp-radar-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 13px 15px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.09), rgba(240, 185, 11, 0.06));
+  border: 1px solid rgba(14, 203, 129, 0.24);
+  margin-bottom: 14px;
+}
+.opp-radar-info {
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.opp-radar-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+.opp-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #0ecb81;
+  box-shadow: 0 0 0 4px rgba(14, 203, 129, 0.22);
+  flex-shrink: 0;
+}
+.opp-radar-sub {
+  margin-top: 4px;
+  font-size: 11.8px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.opp-radar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.opp-notif-btn.is-granted {
+  border-color: rgba(14, 203, 129, 0.45);
+  color: #34e09b;
+  background: rgba(14, 203, 129, 0.1);
+}
+
+.opp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+  font-size: 12.2px;
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.02em;
+}
+.opp-section-head small {
+  font-size: 11.2px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.opp-live-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+  gap: 10px;
+}
+.opp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: #12161d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.opp-card:hover {
+  border-color: rgba(14, 203, 129, 0.36);
+}
+.opp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.opp-card-sym {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  color: #f8fafc;
+}
+.opp-tf-pill {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+.opp-score-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(14, 203, 129, 0.15);
+  border: 1px solid rgba(14, 203, 129, 0.3);
+  color: #34e09b;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+}
+.opp-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+.opp-card-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.opp-card-metrics span {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.opp-card-metrics strong {
+  font-size: 11.4px;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opp-card-reason {
+  font-size: 11.4px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.opp-card-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: auto;
+}
+.opp-card-actions button {
+  min-height: 36px;
+  font-size: 12px;
+  justify-content: center;
+}
+
+.opp-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.opp-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #10141b;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.opp-hist-left {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.opp-hist-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.6px;
+}
+.opp-hist-time {
+  font-size: 10.8px;
+  color: var(--text-dim);
+  font-family: var(--font-mono);
+}
+.opp-hist-reason {
+  margin-top: 3px;
+  font-size: 11.2px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.opp-hist-right {
+  text-align: right;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.opp-hist-right small {
+  display: block;
+  font-size: 10.8px;
+}
+
+/* Pro Bot Hero Kartı */
+.pro-bot-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 15px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(240, 185, 11, 0.12), rgba(14, 203, 129, 0.08));
+  border: 1px solid rgba(240, 185, 11, 0.28);
+  margin-bottom: 12px;
+}
+.pro-bot-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 260px;
+}
+.pro-bot-hero-copy strong {
+  font-size: 13.8px;
+  color: #f8fafc;
+}
+.pro-bot-hero-copy span {
+  font-size: 11.6px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+.pro-bot-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pro-bot-preset-btn {
+  background: linear-gradient(135deg, #f0b90b, #d99b06) !important;
+  color: #0a0c0f !important;
+  font-weight: 800 !important;
+  border: none !important;
+}
+
+/* Kapsamlı Mobil Uyumluluk (<= 680px) */
+@media (max-width: 680px) {
+  html, body {
+    overflow-x: clip;
+  }
+  #view-portfolio .paper-card {
+    padding: 12px 11px !important;
+  }
+  #view-portfolio .coin-scan-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  #view-portfolio .coin-scan-head .btn-row {
+    width: 100%;
+  }
+  #view-portfolio #paperRunBtn {
+    width: 100%;
+    min-height: 42px;
+    justify-content: center;
+    font-size: 13px;
+  }
+  #view-portfolio #paperKpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  #view-portfolio #paperKpis .kpi-card {
+    padding: 10px 10px !important;
+  }
+  #view-portfolio #paperKpis .kpi-card strong {
+    font-size: 14.2px !important;
+  }
+  #view-portfolio #paperKpis .kpi-card em {
+    font-size: 10.2px !important;
+  }
+  #paperSubtabs {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    gap: 6px !important;
+    padding-bottom: 6px !important;
+    scrollbar-width: none;
+  }
+  #paperSubtabs::-webkit-scrollbar { display: none; }
+  #paperSubtabs .pro-subtab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    min-height: 36px;
+    padding: 7px 12px !important;
+    font-size: 12px !important;
+  }
+  .pro-bot-hero {
+    padding: 12px;
+  }
+  .pro-bot-hero-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .pro-bot-hero-actions button {
+    min-height: 42px;
+    justify-content: center;
+  }
+  .pro-bot-cfg-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 9px !important;
+  }
+  .pro-bot-cfg-grid .toggle-chip {
+    grid-column: span 2;
+    min-height: 42px;
+    padding: 8px 12px;
+    justify-content: flex-start;
+  }
+  .pro-bot-cfg-grid label {
+    min-width: 0;
+    font-size: 11.4px;
+  }
+  .pro-bot-cfg-grid input,
+  .pro-bot-cfg-grid select {
+    width: 100%;
+    min-height: 40px;
+    font-size: 16px !important;
+  }
+  .pro-bot-save-btn {
+    grid-column: span 2;
+    width: 100%;
+    min-height: 44px;
+    font-size: 13.5px;
+    font-weight: 700;
+  }
+  .opp-radar-bar {
+    padding: 12px;
+  }
+  .opp-radar-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .opp-radar-actions button {
+    width: 100%;
+    min-height: 42px;
+    font-size: 12.2px;
+    justify-content: center;
+  }
+  .opp-live-grid {
+    grid-template-columns: 1fr;
+  }
+  .opp-card-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .opp-card-metrics > div:last-child {
+    grid-column: span 2;
+  }
+  .opp-card-actions button {
+    min-height: 42px;
+    font-size: 13px;
+  }
+  .opp-hist-reason {
+    white-space: normal;
+  }
+  /* Manuel Al / Sat mobil iyileştirmesi */
+  .paper-order-card {
+    padding: 12px 11px !important;
+  }
+  .po-controls-top {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+  .po-side-tabs,
+  .po-type-tabs {
+    width: 100%;
+    display: grid !important;
+  }
+  .po-side-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+  .po-type-tabs {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .po-side-btn,
+  .po-type-btn {
+    min-height: 40px;
+    font-size: 12.2px !important;
+    justify-content: center;
+  }
+  .paper-order-card input,
+  .paper-order-card select {
+    font-size: 16px !important;
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 420px) {
+  .pro-bot-hero-actions {
+    grid-template-columns: 1fr;
+  }
+  .opp-radar-actions {
+    grid-template-columns: 1fr;
+  }
+  #view-portfolio #paperKpis .kpi-card strong {
+    font-size: 13.4px !important;
+  }
+}
+

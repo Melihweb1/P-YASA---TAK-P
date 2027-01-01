@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=76" />
+  <link rel="stylesheet" href="/styles.css?v=77" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -566,11 +566,46 @@
         <!-- Sade Binance / Apple Stocks Alt Sekmeleri -->
         <div class="pro-subtabs" id="paperSubtabs" role="tablist" aria-label="Portföy bölümleri">
           <button type="button" class="pro-subtab active" data-ptab="positions">Pozisyonlar</button>
+          <button type="button" class="pro-subtab" data-ptab="opportunities">🔔 Fırsatlar <span class="opp-tab-badge hidden" id="paperOppBadge">0</span></button>
           <button type="button" class="pro-subtab" data-ptab="trade">Al / Sat</button>
-          <button type="button" class="pro-subtab" data-ptab="perf">Performans &amp; Lig</button>
           <button type="button" class="pro-subtab" data-ptab="bot">Bot Ayarları</button>
+          <button type="button" class="pro-subtab" data-ptab="perf">Performans &amp; Lig</button>
           <button type="button" class="pro-subtab" data-ptab="history">Geçmiş</button>
           <button type="button" class="pro-subtab" data-ptab="real">Gerçek Portföy</button>
+        </div>
+
+        <!-- Canlı Coin Fırsat Radarı & Bildirim Merkezi -->
+        <div class="paper-tab-pane hidden" data-ptab-pane="opportunities">
+          <div class="opp-radar-bar">
+            <div class="opp-radar-info">
+              <div class="opp-radar-title-row">
+                <span class="opp-live-dot" aria-hidden="true"></span>
+                <strong>Sürekli Alınabilir Coin Radarı</strong>
+                <span class="scope-badge" id="oppIntervalBadge">Her 5 dk</span>
+              </div>
+              <div class="opp-radar-sub" id="oppScanMeta">40 Binance coini sürekli taranır; dönüş onaylı fırsat çıkınca anlık bildirim gelir.</div>
+            </div>
+            <div class="opp-radar-actions">
+              <button type="button" class="ghost-btn opp-notif-btn" id="enableBrowserNotifBtn">🔔 Bildirimleri Aç</button>
+              <button type="button" class="btn-solid opp-scan-btn" id="oppScanNowBtn">↻ Şimdi Tara</button>
+            </div>
+          </div>
+
+          <div class="opp-section-head">
+            <span>Şu An Alınabilir Fırsatlar</span>
+            <small id="oppLiveCount">Yükleniyor…</small>
+          </div>
+          <div class="opp-live-grid" id="oppLiveGrid">
+            <div class="pos-empty-card">Fırsatlar taranıyor…</div>
+          </div>
+
+          <div class="opp-section-head" style="margin-top:14px">
+            <span>Son Fırsat Bildirimleri</span>
+            <small id="oppHistCount">—</small>
+          </div>
+          <div class="opp-history-list" id="oppHistoryList">
+            <div class="pos-empty-card">Henüz fırsat bildirimi kaydı yok.</div>
+          </div>
         </div>
 
         <div class="paper-tab-pane hidden" data-ptab-pane="perf">
@@ -612,28 +647,39 @@
         </div>
 
         <div class="paper-tab-pane hidden" data-ptab-pane="bot">
-        <div style="display:flex;justify-content:flex-end;margin-bottom:8px">
-          <button type="button" class="ghost-btn danger" id="paperResetBtn">Hesabı Sıfırla (100.000 ₺)</button>
-        </div>
-        <form id="paperConfigForm" class="paper-cfg-grid">
-          <label class="toggle-chip"><input type="checkbox" id="paperEnabled" /><span>Otomatik Çalıştır</span></label>
-          <label class="toggle-chip" title="Açık pozisyonlara kademeli %50 Kâr Al + Başabaş + Stop emirleri ve güçlü coinlere dip alım emirleri otomatik kurar"><input type="checkbox" id="paperAutoOrders" checked /><span>Otomatik Emirler</span></label>
-          <label>Vade
-            <select id="paperTf" class="tv-select">
-              <option value="1h" selected>Kısa Vade (1H)</option>
-              <option value="1d">Orta Vade (1D)</option>
-            </select>
-          </label>
-          <label>İşlem Tutarı (₺)<input type="number" id="paperOrderSize" class="tv-select" min="500" step="500" value="15000" /></label>
-          <label>Maks. Pozisyon<input type="number" id="paperMaxPos" class="tv-select" min="1" max="20" value="5" /></label>
-          <label>Stop-Loss (%)<input type="number" id="paperSlPct" class="tv-select" min="0.5" max="50" step="0.5" value="2.5" /></label>
-          <label>Take-Profit (%)<input type="number" id="paperTpPct" class="tv-select" min="0.5" max="200" step="0.5" value="8" /></label>
-          <label>Kill-Switch (%)<input type="number" id="paperDllPct" class="tv-select" min="1" max="50" step="0.5" value="6" /></label>
-          <label title="Bu % kârda stop hemen alış+komisyon üstüne (+%0.35 net kâr) kilitlenir">Başabaş (%)<input type="number" id="paperBePct" class="tv-select" min="0" max="50" step="0.2" value="1" /></label>
-          <label title="Zirveden bu % düşüşte sert düşüşe girmeden kârda satar">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.2" value="1.2" /></label>
-          <button type="submit" class="ghost-btn">Ayarları Kaydet</button>
-          <button type="button" class="ghost-btn" id="paperLowRiskPresetBtn" style="border-color:rgba(38,166,154,.55);color:#5eead4" title="SL %2.5 · TP %8 · Başabaş %1.0 · Trailing %1.2 · İşlem 15.000 ₺ · Oto Emirler Açık">🛡️ Kâr Kilidi Modu</button>
-        </form>
+          <div class="pro-bot-hero">
+            <div class="pro-bot-hero-copy">
+              <strong>🛡️ En İyi Bot (Pro Kâr Kilidi + Düşüş Koruması)</strong>
+              <span>Dönüş onaylı giriş · 2 parçalı destek alımı · 60 dk zaman stopu · +%1 kâr kilidi · 5 dk fırsat radarı</span>
+            </div>
+            <div class="pro-bot-hero-actions">
+              <button type="button" class="btn-solid pro-bot-preset-btn" id="paperLowRiskPresetBtn" title="Tüm akıllı koruma katmanlarını + otomatik botu tek tıkla açar">🛡️ En İyi Botu Aç</button>
+              <button type="button" class="ghost-btn danger" id="paperResetBtn">Sıfırla (100.000 ₺)</button>
+            </div>
+          </div>
+
+          <form id="paperConfigForm" class="paper-cfg-grid pro-bot-cfg-grid">
+            <label class="toggle-chip"><input type="checkbox" id="paperEnabled" /><span>Otomatik Çalıştır</span></label>
+            <label class="toggle-chip" title="Açık pozisyonlara kademeli %50 Kâr Al + Başabaş + Stop emirleri otomatik kurar"><input type="checkbox" id="paperAutoOrders" checked /><span>Otomatik Emirler</span></label>
+            <label class="toggle-chip" title="RSI şişmiş FOMO tepelerini, düşen bıçakları ve 30 dk soğuma süresindeki coinleri eler"><input type="checkbox" id="paperSmartEntry" checked /><span>Düşen Bıçak Filtresi</span></label>
+            <label class="toggle-chip" title="İlk alımda %60 girer; destek bandına -%1.2/-%2.1 çekilirse tek seferlik %40 destek alımı yapar"><input type="checkbox" id="paperDcaEnabled" checked /><span>2 Parçalı Kademeli Alım</span></label>
+            <label class="toggle-chip" title="Yeni alınabilir coin çıktığında ve bot işlem yaptığında anlık bildirim gönderir"><input type="checkbox" id="paperNotifyOpp" checked /><span>Fırsat Bildirimleri</span></label>
+            <label>Vade
+              <select id="paperTf" class="tv-select">
+                <option value="1h" selected>Kısa Vade (1H)</option>
+                <option value="1d">Orta Vade (1D)</option>
+              </select>
+            </label>
+            <label>İşlem Tutarı (₺)<input type="number" id="paperOrderSize" class="tv-select" min="500" step="500" value="15000" /></label>
+            <label>Maks. Pozisyon<input type="number" id="paperMaxPos" class="tv-select" min="1" max="20" value="5" /></label>
+            <label>Stop-Loss (%)<input type="number" id="paperSlPct" class="tv-select" min="0.5" max="50" step="0.5" value="2" /></label>
+            <label>Take-Profit (%)<input type="number" id="paperTpPct" class="tv-select" min="0.5" max="200" step="0.5" value="8" /></label>
+            <label>Kill-Switch (%)<input type="number" id="paperDllPct" class="tv-select" min="1" max="50" step="0.5" value="6" /></label>
+            <label title="Bu % kârda stop hemen alış+komisyon üstüne (+%0.35 net kâr) kilitlenir">Başabaş (%)<input type="number" id="paperBePct" class="tv-select" min="0" max="50" step="0.2" value="1" /></label>
+            <label title="Zirveden bu % düşüşte sert düşüşe girmeden kârda satar">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.2" value="1.2" /></label>
+            <label title="Coin bu süre (dk) boyunca hiç kâra geçmezse ölü pozisyondan çıkar (0 = kapalı)">Zaman Stopu (dk)<input type="number" id="paperTimeStopMin" class="tv-select" min="0" max="1440" step="15" value="60" /></label>
+            <button type="submit" class="ghost-btn pro-bot-save-btn">Ayarları Kaydet</button>
+          </form>
         </div>
 
         <!-- Manuel Alım / Satım & Bekleyen Emir Paneli -->
@@ -1608,7 +1654,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=76"></script>
-  <script src="/app.js?v=76"></script>
+  <script src="/chart_studio.js?v=77"></script>
+  <script src="/app.js?v=77"></script>
 </body>
 </html>

@@ -47,6 +47,7 @@ from db import (
     get_latest_analysis_date,
     get_latest_coin_scan,
     get_meta,
+    get_recent_coin_opportunities,
     get_settings,
     get_valid_session,
     get_app_kv,
@@ -133,7 +134,7 @@ AUTO_CONFIG = {
     "full_interval_sec": 300,       # 203 varlık tam tur (~4 dk sürer) — 5 dk aralık Render CPU'yu boğmaz
     "crypto_interval_sec": 5,       # Canlı coin + sanal bot TP/SL (hafif bellek içi önbellek)
     "crosscheck_interval_sec": 600, # 10 dk çapraz doğrulama (rate-limit koruması)
-    "coin_scan_interval_sec": 3600,
+    "coin_scan_interval_sec": 300,  # 5 dk sürekli alınabilir coin fırsat taraması (1H) + 30 dk'da bir 1D
     "funds_interval_sec": 3600,
 }
 
@@ -189,8 +190,10 @@ def get_public_status(last_alert_seq: int = 0) -> dict:
         enabled = AUTO_CONFIG["enabled"]
         full_interval = AUTO_CONFIG["full_interval_sec"]
         crypto_interval = AUTO_CONFIG["crypto_interval_sec"]
+        coin_scan_interval = AUTO_CONFIG["coin_scan_interval_sec"]
         next_full_in = max(0, int(REFRESH_STATE["next_full_ts"] - now)) if enabled else None
         next_crypto_in = max(0, int(REFRESH_STATE["next_crypto_ts"] - now)) if enabled else None
+        next_coin_scan_in = max(0, int(REFRESH_STATE["next_coin_scan_ts"] - now)) if enabled else None
         return {
             "running": REFRESH_STATE["running"],
             "crypto_running": REFRESH_STATE["crypto_running"],
@@ -212,8 +215,10 @@ def get_public_status(last_alert_seq: int = 0) -> dict:
                 "enabled": enabled,
                 "full_interval_sec": full_interval,
                 "crypto_interval_sec": crypto_interval,
+                "coin_scan_interval_sec": coin_scan_interval,
                 "next_full_in_sec": next_full_in,
                 "next_crypto_in_sec": next_crypto_in,
+                "next_coin_scan_in_sec": next_coin_scan_in,
             },
         }
 
@@ -272,22 +277,31 @@ def run_crosscheck_async() -> bool:
     return True
 
 
-def run_coin_scan_async(notify: bool = True) -> bool:
+_LAST_1D_SCAN_TS = 0.0
+
+
+def run_coin_scan_async(notify: bool = True, force_all_tf: bool = False) -> bool:
     with STATE_LOCK:
         if REFRESH_STATE["coin_scan_running"]:
             return False
         REFRESH_STATE["coin_scan_running"] = True
 
     def _worker():
+        global _LAST_1D_SCAN_TS
         try:
-            run_coin_scanner(timeframes=["1h", "1d"], notify=notify, verbose=False)
+            now_t = time.time()
+            need_1d = force_all_tf or (now_t - _LAST_1D_SCAN_TS) >= 1800.0
+            tfs = ["1h", "1d"] if need_1d else ["1h"]
+            run_coin_scanner(timeframes=tfs, notify=notify, verbose=False)
+            if need_1d:
+                _LAST_1D_SCAN_TS = time.time()
             run_paper_cycles_for_enabled_users()
             with STATE_LOCK:
                 REFRESH_STATE["coin_scan_version"] += 1
                 REFRESH_STATE["next_coin_scan_ts"] = time.time() + AUTO_CONFIG["coin_scan_interval_sec"]
         except Exception:
             with STATE_LOCK:
-                REFRESH_STATE["next_coin_scan_ts"] = time.time() + 600
+                REFRESH_STATE["next_coin_scan_ts"] = time.time() + 180
         finally:
             with STATE_LOCK:
                 REFRESH_STATE["coin_scan_running"] = False
@@ -646,6 +660,7 @@ _HEAVY_API_PATHS = {
     "/api/analysis/run",
     "/api/analysis/backtest",
     "/api/backtest",
+    "/api/coin-opportunities/scan",
     "/api/coin-signals/run",
     "/api/crosscheck/run",
     "/api/funds/refresh",
@@ -1203,6 +1218,41 @@ class AppHandler(BaseHTTPRequestHandler):
             send_json(self, {**res, "running": cs_run})
             return
 
+        if path == "/api/coin-opportunities":
+            try:
+                lim = max(1, min(60, int(qs.get("limit", ["25"])[0])))
+            except Exception:
+                lim = 25
+            now_t = time.time()
+            with STATE_LOCK:
+                cs_ver = REFRESH_STATE["coin_scan_version"]
+                cs_run = REFRESH_STATE["coin_scan_running"]
+                next_in = max(0, int(REFRESH_STATE["next_coin_scan_ts"] - now_t)) if AUTO_CONFIG["enabled"] else None
+                iv_sec = AUTO_CONFIG["coin_scan_interval_sec"]
+            live_1h = get_latest_coin_scan(action_filter="buy", timeframe="1h").get("items", [])
+            live_1d = get_latest_coin_scan(action_filter="buy", timeframe="1d").get("items", [])
+            # Kaliteli (RSI < 68) güncel alınabilir fırsatlar
+            live_buys = []
+            seen_b = set()
+            for item in sorted(live_1h + live_1d, key=lambda x: float(x.get("score") or 0), reverse=True):
+                key = (str(item.get("symbol") or "").upper(), str(item.get("timeframe") or "1h"))
+                if key in seen_b:
+                    continue
+                if item.get("rsi14") is not None and float(item["rsi14"]) >= 68.0:
+                    continue
+                seen_b.add(key)
+                live_buys.append(item)
+            history = get_recent_coin_opportunities(limit=lim)
+            send_json(self, {
+                "live_buys": live_buys[:12],
+                "history": history,
+                "running": cs_run,
+                "interval_sec": iv_sec,
+                "next_scan_in_sec": next_in,
+                "coin_scan_version": cs_ver,
+            })
+            return
+
         if path == "/api/assets":
             category = sanitize_text(qs.get("category", ["all"])[0], 32)
             search = sanitize_search_query(qs.get("q", [""])[0], 80)
@@ -1663,7 +1713,12 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/coin-signals/run":
-            started = run_coin_scan_async(notify=True)
+            started = run_coin_scan_async(notify=True, force_all_tf=True)
+            send_json(self, {"started": started, "running": True}, status=202)
+            return
+
+        if parsed.path == "/api/coin-opportunities/scan":
+            started = run_coin_scan_async(notify=True, force_all_tf=True)
             send_json(self, {"started": started, "running": True}, status=202)
             return
 

@@ -6,12 +6,17 @@ Canlı Binance fiyatları (USD/TRY ile anlık TL karşılığı) ve coin_signals
 indikatör + destek/direnç seviyeleriyle gerçek grafikte AL/SAT işaretçili sanal işlem yapar.
 """
 import threading
+import time
 from datetime import datetime, timezone
 
+from alarms import push_custom_alert
 from db import get_conn, get_latest_coin_scan, get_latest_price_value, get_latest_prices_map, run_queries
 from fetcher import _get_cached_usd_try, get_live_crypto_price, get_live_crypto_prices
 
 _PAPER_LOCK = threading.RLock()
+# Stop-Loss veya Zaman Stopu ile kapanan coini 30 dk boyunca hemen geri almamak için soğuma süresi
+_RECENT_STOP_COOLDOWN: dict[tuple[str, str], float] = {}
+_STOP_COOLDOWN_SEC = 1800.0
 
 DEFAULT_CONFIG = {
     "enabled": False,
@@ -20,13 +25,17 @@ DEFAULT_CONFIG = {
     "cash": 100000.0,
     "order_size_usd": 15000.0,  # TL cinsinden işlem tutarı (geriye dönük sütun adı korunur)
     "max_positions": 5,
-    "stop_loss_pct": 2.5,
+    "stop_loss_pct": 2.0,
     "take_profit_pct": 8.0,
     "commission_pct": 0.1,
     "daily_loss_limit_pct": 6.0,
     "breakeven_trigger_pct": 1.0,
     "trailing_stop_pct": 1.2,
     "auto_orders_enabled": True,
+    "smart_entry_filter": True,
+    "time_stop_min": 60,
+    "dca_enabled": True,
+    "notify_opportunities": True,
 }
 
 
@@ -113,6 +122,10 @@ def ensure_paper_account(owner: str) -> dict:
     d = dict(row)
     d["enabled"] = bool(d["enabled"])
     d["auto_orders_enabled"] = bool(d.get("auto_orders_enabled", 1))
+    d["smart_entry_filter"] = bool(d.get("smart_entry_filter", 1))
+    d["time_stop_min"] = int(d.get("time_stop_min", 60) or 0)
+    d["dca_enabled"] = bool(d.get("dca_enabled", 1))
+    d["notify_opportunities"] = bool(d.get("notify_opportunities", 1))
     d["currency"] = "TRY"
     d["order_size_try"] = float(d["order_size_usd"])
     return d
@@ -123,6 +136,14 @@ def update_paper_config(owner: str, updates: dict) -> dict:
         acc = ensure_paper_account(owner)
         enabled = bool(updates.get("enabled", acc["enabled"]))
         auto_orders = bool(updates.get("auto_orders_enabled", acc.get("auto_orders_enabled", True)))
+        smart_entry = bool(updates.get("smart_entry_filter", acc.get("smart_entry_filter", True)))
+        dca_enabled = bool(updates.get("dca_enabled", acc.get("dca_enabled", True)))
+        notify_opp = bool(updates.get("notify_opportunities", acc.get("notify_opportunities", True)))
+        raw_tstop = updates.get("time_stop_min", acc.get("time_stop_min", 60))
+        try:
+            time_stop_min = max(0, min(1440, int(float(raw_tstop))))
+        except Exception:
+            time_stop_min = 60
         tf = str(updates.get("timeframe", acc["timeframe"])).lower()
         if tf not in ("1h", "1d"):
             tf = "1h"
@@ -141,13 +162,32 @@ def update_paper_config(owner: str, updates: dict) -> dict:
             conn.execute(
                 """
                 UPDATE paper_accounts
-                SET enabled = ?, auto_orders_enabled = ?, timeframe = ?, order_size_usd = ?, max_positions = ?,
-                    stop_loss_pct = ?, take_profit_pct = ?, commission_pct = ?,
+                SET enabled = ?, auto_orders_enabled = ?, smart_entry_filter = ?, time_stop_min = ?,
+                    dca_enabled = ?, notify_opportunities = ?, timeframe = ?, order_size_usd = ?,
+                    max_positions = ?, stop_loss_pct = ?, take_profit_pct = ?, commission_pct = ?,
                     daily_loss_limit_pct = ?, breakeven_trigger_pct = ?, trailing_stop_pct = ?,
                     updated_at = ?
                 WHERE owner = ?
                 """,
-                (1 if enabled else 0, 1 if auto_orders else 0, tf, order_size, max_pos, sl, tp, comm, dll, be_pct, tr_pct, now, acc["owner"]),
+                (
+                    1 if enabled else 0,
+                    1 if auto_orders else 0,
+                    1 if smart_entry else 0,
+                    time_stop_min,
+                    1 if dca_enabled else 0,
+                    1 if notify_opp else 0,
+                    tf,
+                    order_size,
+                    max_pos,
+                    sl,
+                    tp,
+                    comm,
+                    dll,
+                    be_pct,
+                    tr_pct,
+                    now,
+                    acc["owner"],
+                ),
             )
             if not auto_orders:
                 conn.execute(
@@ -1208,11 +1248,146 @@ def check_paper_orders_for_all_users() -> int:
         return 0
 
 
+def _passes_smart_entry_filter(cand: dict, live_usd: float, owner: str) -> tuple[bool, str]:
+    """
+    Düşen Bıçağı Tutmama & FOMO Engelleme (Dönüş Onayı Giriş Filtresi):
+      - Son 30 dk içinde stop-loss veya zaman stopu ile kapanan coini hemen geri almaz.
+      - RSI >= 68 (aşırı şişmiş tepe) ise almaz.
+      - Supertrend aşağı, MACD histogram eksi veya fiyat EMA20'nin altındaysa almaz.
+      - Canlı fiyat tarama fiyatından +%2.2'den fazla kaçtıysa (kovalamama) veya -%1.5'ten fazla
+        düştüyse (anlık kırılım/çöküş) almaz.
+    """
+    sym = str(cand.get("symbol") or "").upper().strip()
+    now_ts = time.time()
+    cool_until = _RECENT_STOP_COOLDOWN.get((owner, sym), 0.0)
+    if cool_until > now_ts:
+        rem = int((cool_until - now_ts) / 60) + 1
+        return False, f"Soğuma süresi ({rem} dk)"
+
+    rsi = cand.get("rsi14")
+    if rsi is not None and float(rsi) >= 68.0:
+        return False, f"Aşırı alım/FOMO (RSI {float(rsi):.1f})"
+
+    st_dir = cand.get("supertrend_dir")
+    if st_dir is not None and int(st_dir) < 0:
+        return False, "Supertrend düşüşte"
+
+    macd_h = cand.get("macd_hist")
+    if macd_h is not None and float(macd_h) < 0:
+        return False, "MACD momentum negatif"
+
+    ema20 = cand.get("ema20")
+    if ema20 is not None and float(ema20) > 0 and live_usd < float(ema20) * 0.992:
+        return False, "Fiyat EMA20 altında"
+
+    scan_price = float(cand.get("price") or 0.0)
+    if scan_price > 0 and live_usd > 0:
+        drift_pct = (live_usd - scan_price) / scan_price * 100.0
+        if drift_pct > 2.2:
+            return False, f"Fiyat kaçtı (+%{drift_pct:.1f})"
+        if drift_pct < -1.5:
+            return False, f"Anlık sert düşüş (%{drift_pct:.1f})"
+
+    return True, "Onaylı"
+
+
+def _is_time_stopped(pos, acc: dict, live_usd: float) -> tuple[bool, int]:
+    """
+    Zaman Stopu (Ölü Pozisyon Koruması):
+    Pozisyon belirlenen süre (örn. 60 dk) boyunca hiç kâr kilidine geçemediyse
+    ve hâlâ maliyetin altındaysa sermayeyi bağlamadan küçük zararla kapatır.
+    """
+    tstop_min = int(acc.get("time_stop_min") or 0)
+    if tstop_min <= 0:
+        return False, 0
+    if str(pos["stop_mode"] or "initial") != "initial":
+        return False, 0
+    entry_usd = float(pos["entry_price"] or 0.0)
+    if entry_usd <= 0 or live_usd <= 0:
+        return False, 0
+    peak_usd = max(float(pos["peak_price"] or entry_usd), live_usd)
+    # Pozisyon en az +%0.6 kârı gördüyse veya şu an maliyete çok yakınsa/kârdaysa kapatma
+    if peak_usd >= entry_usd * 1.006 or live_usd >= entry_usd * 0.998:
+        return False, 0
+    opened_raw = str(pos["opened_at"] or "").strip()
+    if not opened_raw:
+        return False, 0
+    try:
+        opened_dt = datetime.fromisoformat(opened_raw.replace("Z", "+00:00"))
+        if opened_dt.tzinfo is None:
+            opened_dt = opened_dt.replace(tzinfo=timezone.utc)
+        elapsed_min = int((datetime.now(timezone.utc) - opened_dt).total_seconds() // 60)
+    except Exception:
+        return False, 0
+    return (elapsed_min >= tstop_min), elapsed_min
+
+
+def _try_smart_dca_add(conn, acc: dict, pos, sig: dict | None, live_usd: float) -> bool:
+    """
+    2 Parçalı Akıllı Kademeli Giriş (Sadece 1 Kez Destek Eklemesi):
+    İlk girişte bütçenin %60'ıyla alınan coin destek bandına (-%1.15 ile -%2.15 arası)
+    çekilirse ve stopa çarpmadıysa + SATILIR sinyali yoksa kalan %40 ile TEK SEFERLİK
+    destek alımı yaparak maliyeti aşağı çeker.
+    """
+    if not acc.get("dca_enabled", True):
+        return False
+    if int(pos["dca_stage"] or 0) >= 1:
+        return False
+    if str(pos["stop_mode"] or "initial") != "initial":
+        return False
+    entry_usd = float(pos["entry_price"] or 0.0)
+    stop_usd = float(pos["stop_price"] or 0.0)
+    if entry_usd <= 0 or live_usd <= 0:
+        return False
+    # Stop seviyesine çok yaklaştıysa asla ekleme yapma
+    if stop_usd > 0 and live_usd <= stop_usd * 1.0035:
+        return False
+    drop_pct = (entry_usd - live_usd) / entry_usd * 100.0
+    if drop_pct < 1.15 or drop_pct > 2.15:
+        return False
+    # Satış sinyali veya aşırı şişmiş RSI varsa ekleme yapma
+    if sig:
+        if sig.get("action") == "sell":
+            return False
+        if sig.get("rsi14") is not None and float(sig["rsi14"]) >= 62.0:
+            return False
+
+    add_try = max(250.0, float(acc["order_size_usd"]) * 0.40)
+    if float(acc["cash"]) < 250.0:
+        return False
+
+    ok = _execute_buy(
+        conn,
+        acc,
+        pos["symbol"],
+        live_usd,
+        add_try,
+        f"[OTO:DCA] 2. Kademe Destek Alımı (-%{drop_pct:.1f})",
+        signal_score=float(sig.get("score")) if (sig and sig.get("score") is not None) else pos["signal_score"],
+        allow_add=True,
+    )
+    if ok:
+        # Yeni ortalama maliyete göre stop-loss sınırını koru (asla gevşetme)
+        new_row = conn.execute("SELECT * FROM paper_positions WHERE id = ?", (pos["id"],)).fetchone()
+        if new_row:
+            new_entry = float(new_row["entry_price"] or live_usd)
+            sl_cap = new_entry * (1.0 - float(acc["stop_loss_pct"]) / 100.0)
+            safe_stop = max(float(new_row["stop_price"] or 0.0), sl_cap)
+            safe_stop = min(safe_stop, live_usd * 0.992)
+            conn.execute(
+                "UPDATE paper_positions SET dca_stage = 1, stop_price = ? WHERE id = ?",
+                (safe_stop, pos["id"]),
+            )
+    return ok
+
+
 def run_paper_cycle(owner: str, force: bool = False) -> dict:
     """
-    Tek bir otomatik sanal işlem turu çalıştırır:
-      1. Stop-Loss, Take-Profit ve SATILIR sinyali olan pozisyonları kapatır.
-      2. Kill-switch aşılmadıysa en yüksek skorlu ALINIR coinlerini gerçek destek/direnç stop/hedefiyle açar.
+    Pro Otomatik Sanal İşlem Turu:
+      1. Kâr Kilidi (Başabaş/Trailing), Stop-Loss, Take-Profit, SATILIR ve Zaman Stopu ile çıkışları yönetir.
+      2. 2 Parçalı Akıllı Destek Eklemesi (DCA — en fazla 1 kez) kontrol eder.
+      3. Kill-switch aşılmadıysa Düşen Bıçak / FOMO filtresinden geçen en yüksek skorlu ALINIR coinlerini açar.
+      4. Gerçekleşen kritik bot işlemlerini canlı bildirim kuyruğuna iletir.
     """
     with _PAPER_LOCK:
         acc = ensure_paper_account(owner)
@@ -1225,7 +1400,10 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
         today_prefix = _now_iso()[:10]
         opened = []
         closed = []
+        dca_added = []
+        filtered_out = 0
         note_parts = []
+        notify_on = bool(acc.get("notify_opportunities", True))
         filled_orders = check_paper_orders(acc["owner"])
         if filled_orders:
             note_parts.append(f"{len(filled_orders)} bekleyen emir gerçekleşti")
@@ -1259,6 +1437,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
 
                 sig = sig_map.get(sym)
                 sell_reason = None
+                is_loss_stop = False
                 if new_stop > 0 and price_usd <= new_stop:
                     if new_mode == "trailing":
                         sell_reason = "İz Süren Kâr Kilidi (Trailing)"
@@ -1268,14 +1447,44 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                         sell_reason = "Erken Kâr Kilidi (Zarar Sıfır)"
                     else:
                         sell_reason = "Stop-Loss"
+                        is_loss_stop = True
                 elif pos["target_price"] and price_usd >= float(pos["target_price"]):
                     sell_reason = "Take-Profit"
                 elif sig and sig.get("action") == "sell":
                     sell_reason = f"SATILIR sinyali ({tf})"
+                else:
+                    tstop_hit, elapsed_min = _is_time_stopped(pos, acc, price_usd)
+                    if tstop_hit:
+                        sell_reason = f"Zaman Stopu ({elapsed_min} dk kâra geçmedi)"
+                        is_loss_stop = True
+
                 if sell_reason:
                     pnl_try = _execute_sell(conn, acc, pos, price_usd, sell_reason)
                     if pnl_try is not None:
                         closed.append({"symbol": sym, "reason": sell_reason, "pnl_try": round(pnl_try, 2)})
+                        if is_loss_stop:
+                            _RECENT_STOP_COOLDOWN[(acc["owner"], sym.upper())] = time.time() + _STOP_COOLDOWN_SEC
+                        if notify_on:
+                            sign_txt = f"+{pnl_try:,.0f} ₺" if pnl_try >= 0 else f"{pnl_try:,.0f} ₺"
+                            push_custom_alert(
+                                title=f"Bot Satış: {sym}",
+                                message=f"{sell_reason} · ${price_usd:,.4g} · Net: {sign_txt}",
+                                symbol=sym,
+                                price=price_usd,
+                                kind="bot",
+                            )
+                else:
+                    # 2 Parçalı Akıllı Destek Eklemesi (en fazla 1 kez)
+                    if _try_smart_dca_add(conn, acc, pos, sig, price_usd):
+                        dca_added.append({"symbol": sym, "price_usd": round(price_usd, 6)})
+                        if notify_on:
+                            push_custom_alert(
+                                title=f"2. Kademe Destek Alımı: {sym}",
+                                message=f"Destek bölgesinde ortalama düşürüldü · ${price_usd:,.4g}",
+                                symbol=sym,
+                                price=price_usd,
+                                kind="bot",
+                            )
 
             row_loss = conn.execute(
                 """
@@ -1299,6 +1508,8 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                     key=lambda x: float(x.get("score") or 0),
                     reverse=True,
                 )
+                use_smart_filter = bool(acc.get("smart_entry_filter", True))
+                use_dca = bool(acc.get("dca_enabled", True))
                 for cand in buy_cands:
                     if open_cnt >= int(acc["max_positions"]):
                         break
@@ -1310,13 +1521,21 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                     price_usd = live_map.get(sym) or _get_live_coin_price(sym, max_age_sec=3.0)
                     if not price_usd or price_usd <= 0:
                         continue
+                    if use_smart_filter:
+                        passed, _why = _passes_smart_entry_filter(cand, float(price_usd), acc["owner"])
+                        if not passed:
+                            filtered_out += 1
+                            continue
+                    # 2 parçalı alım açıksa ilk girişte bütçenin %60'ını kullan, %40 destek rezervi kalsın
+                    entry_try = float(acc["order_size_usd"]) * (0.60 if use_dca else 1.0)
+                    entry_reason = f"ALINIR sinyali ({tf} · 1. Kademe %60)" if use_dca else f"ALINIR sinyali ({tf})"
                     ok = _execute_buy(
                         conn,
                         acc,
                         sym,
                         float(price_usd),
-                        float(acc["order_size_usd"]),
-                        f"ALINIR sinyali ({tf})",
+                        entry_try,
+                        entry_reason,
                         signal_score=float(cand.get("score") or 0),
                         stop_override_usd=cand.get("stop_price"),
                         target_override_usd=cand.get("target_price"),
@@ -1325,6 +1544,14 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                         open_syms.add(sym)
                         open_cnt += 1
                         opened.append({"symbol": sym, "price_usd": round(float(price_usd), 6), "score": cand.get("score")})
+                        if notify_on:
+                            push_custom_alert(
+                                title=f"Bot Alım: {sym}",
+                                message=f"Skor {float(cand.get('score') or 0):.0f} · ${float(price_usd):,.4g} · {entry_try:,.0f} ₺",
+                                symbol=sym,
+                                price=float(price_usd),
+                                kind="bot",
+                            )
 
             auto_ord_stats = {"created": 0, "updated": 0, "canceled": 0}
             if acc.get("auto_orders_enabled", True):
@@ -1342,12 +1569,16 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 note_parts.append(f"{len(closed)} satış")
             if opened:
                 note_parts.append(f"{len(opened)} alım")
+            if dca_added:
+                note_parts.append(f"{len(dca_added)} destek eklemesi")
             if raised_stops:
                 note_parts.append(f"{raised_stops} stop yukarı taşındı")
             if auto_ord_stats["created"]:
                 note_parts.append(f"{auto_ord_stats['created']} oto emir hazırlandı")
             if auto_ord_stats["updated"]:
                 note_parts.append(f"{auto_ord_stats['updated']} oto emir güncellendi")
+            if filtered_out and not opened:
+                note_parts.append(f"{filtered_out} riskli aday filtrelendi")
             if not note_parts:
                 cur_open_cnt = conn.execute(
                     "SELECT COUNT(*) FROM paper_positions WHERE owner = ?",
@@ -1365,7 +1596,15 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 (now, note, now, acc["owner"]),
             )
 
-        return {"opened": opened, "closed": closed, "auto_orders": auto_ord_stats, "note": note, "summary": get_paper_summary(owner)}
+        return {
+            "opened": opened,
+            "closed": closed,
+            "dca_added": dca_added,
+            "filtered_out": filtered_out,
+            "auto_orders": auto_ord_stats,
+            "note": note,
+            "summary": get_paper_summary(owner),
+        }
 
 
 def run_paper_cycles_for_enabled_users() -> int:

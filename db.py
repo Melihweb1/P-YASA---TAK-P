@@ -377,6 +377,22 @@ def init_db() -> None:
                 filled_at TEXT,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS coin_opportunity_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                name TEXT,
+                timeframe TEXT NOT NULL DEFAULT '1h',
+                price REAL NOT NULL,
+                target_price REAL,
+                stop_price REAL,
+                score REAL NOT NULL DEFAULT 0,
+                rsi14 REAL,
+                reasons TEXT,
+                kind TEXT NOT NULL DEFAULT 'opportunity',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_coin_opp_created ON coin_opportunity_alerts(created_at DESC);
             """
         )
         # Eski auth_users tablosunda 2FA ve role sütunları yoksa ekle
@@ -400,7 +416,7 @@ def init_db() -> None:
         acols = [r["name"] for r in conn.execute("PRAGMA table_info(alarms)").fetchall()]
         if "owner" not in acols:
             conn.execute("ALTER TABLE alarms ADD COLUMN owner TEXT NOT NULL DEFAULT 'admin';")
-        # Eski paper_accounts / paper_positions tablolarına Break-Even ve Trailing Stop sütunları ekle
+        # Eski paper_accounts / paper_positions tablolarına Break-Even, Trailing, Pro Bot sütunları ekle
         pa_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_accounts)").fetchall()]
         if pa_cols:
             if "breakeven_trigger_pct" not in pa_cols:
@@ -409,12 +425,22 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN trailing_stop_pct REAL NOT NULL DEFAULT 3.0;")
             if "auto_orders_enabled" not in pa_cols:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN auto_orders_enabled INTEGER NOT NULL DEFAULT 1;")
+            if "smart_entry_filter" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN smart_entry_filter INTEGER NOT NULL DEFAULT 1;")
+            if "time_stop_min" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN time_stop_min INTEGER NOT NULL DEFAULT 60;")
+            if "dca_enabled" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN dca_enabled INTEGER NOT NULL DEFAULT 1;")
+            if "notify_opportunities" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN notify_opportunities INTEGER NOT NULL DEFAULT 1;")
         pp_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_positions)").fetchall()]
         if pp_cols:
             if "peak_price" not in pp_cols:
                 conn.execute("ALTER TABLE paper_positions ADD COLUMN peak_price REAL;")
             if "stop_mode" not in pp_cols:
                 conn.execute("ALTER TABLE paper_positions ADD COLUMN stop_mode TEXT NOT NULL DEFAULT 'initial';")
+            if "dca_stage" not in pp_cols:
+                conn.execute("ALTER TABLE paper_positions ADD COLUMN dca_stage INTEGER NOT NULL DEFAULT 0;")
 
         # Eski coin_signals tablosu tekil PK(symbol) ise yeni (symbol, timeframe) yapısına yükselt
         pk_cols = [
@@ -2187,3 +2213,58 @@ def list_daily_health_reports(limit: int = 30) -> list[dict]:
             "details": details,
         })
     return out
+
+
+def record_coin_opportunity_alert(
+    symbol: str,
+    name: str,
+    timeframe: str,
+    price: float,
+    target_price: float | None,
+    stop_price: float | None,
+    score: float,
+    rsi14: float | None,
+    reasons: str,
+    kind: str = "opportunity",
+) -> int:
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO coin_opportunity_alerts
+                (symbol, name, timeframe, price, target_price, stop_price, score, rsi14, reasons, kind, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(symbol or "").upper(),
+                name or symbol,
+                str(timeframe or "1h"),
+                float(price or 0.0),
+                float(target_price) if target_price is not None else None,
+                float(stop_price) if stop_price is not None else None,
+                float(score or 0.0),
+                float(rsi14) if rsi14 is not None else None,
+                str(reasons or "")[:300],
+                str(kind or "opportunity"),
+                now_iso,
+            ),
+        )
+        # Son 120 kaydı tut, veritabanını şişirme
+        conn.execute(
+            """
+            DELETE FROM coin_opportunity_alerts
+            WHERE id NOT IN (SELECT id FROM coin_opportunity_alerts ORDER BY id DESC LIMIT 120)
+            """
+        )
+        return int(cur.lastrowid or 0)
+
+
+def get_recent_coin_opportunities(limit: int = 25) -> list[dict]:
+    lim = max(1, min(100, int(limit)))
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM coin_opportunity_alerts ORDER BY id DESC LIMIT ?",
+            (lim,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+

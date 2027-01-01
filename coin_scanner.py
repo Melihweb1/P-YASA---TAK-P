@@ -15,14 +15,39 @@ import json
 import math
 import os
 import sys
+import threading
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
-from alarms import send_telegram_message, send_windows_toast
+from alarms import push_custom_alert, send_telegram_message, send_windows_toast
 from assets import COIN_LIST
-from db import get_settings, init_db, save_coin_scan
+from db import get_settings, init_db, record_coin_opportunity_alert, save_coin_scan
 from fetcher import DEFAULT_HEADERS, binance_get_json, log_line
+
+_OPP_LOCK = threading.Lock()
+# (symbol, timeframe) -> (son_bildirim_ts, son_skor) — 45 dk spam koruması
+_OPP_LAST_SENT: dict[tuple[str, str], tuple[float, float]] = {}
+_OPP_COOLDOWN_SEC = 2700.0
+
+
+def _is_quality_opportunity(res: dict) -> bool:
+    """Alınabilir fırsat bildirimi için aşırı şişmemiş, dönüş onaylı kaliteli aday kontrolü."""
+    if not res or res.get("action") != "buy":
+        return False
+    if float(res.get("score") or 0) < 76.0:
+        return False
+    rsi = res.get("rsi14")
+    if rsi is not None and float(rsi) >= 68.0:
+        return False
+    st_dir = res.get("supertrend_dir")
+    if st_dir is not None and int(st_dir) < 0:
+        return False
+    macd_h = res.get("macd_hist")
+    if macd_h is not None and float(macd_h) < 0:
+        return False
+    return True
 
 
 TIMEFRAME_PROFILES = {
@@ -384,17 +409,66 @@ def run_coin_scanner(timeframes: list[str] | None = None, notify: bool = True, v
                 segs.append("SAT " + ", ".join(x["symbol"] for x in sells[:4]))
             notif_lines.append(part + " | ".join(segs))
 
-    if notify and notif_lines:
-        settings = get_settings()
-        msg = " • ".join(notif_lines)
-        if settings["windows_toast"]:
-            send_windows_toast("Coin İndikatör Taraması (1S / 5-10G)", msg)
-        if settings["telegram_enabled"] and settings["telegram_token"] and settings["telegram_chat_id"]:
-            send_telegram_message(
-                settings["telegram_token"],
-                settings["telegram_chat_id"],
-                "📊 Coin İndikatör Taraması\n" + "\n".join(notif_lines) + "\n\n(Teknik gösterge özetidir, YTD.)",
-            )
+        # Sürekli Fırsat Tarayıcısı: yeni ve kaliteli ALINIR coinlerini kaydet + canlı bildirim gönder
+        if notify and buys:
+            now_ts = time.time()
+            fresh_opps = []
+            with _OPP_LOCK:
+                for cand in buys:
+                    if not _is_quality_opportunity(cand):
+                        continue
+                    key = (str(cand["symbol"]).upper(), tf)
+                    prev = _OPP_LAST_SENT.get(key)
+                    score_val = float(cand.get("score") or 0)
+                    if prev:
+                        last_ts, last_score = prev
+                        if (now_ts - last_ts) < _OPP_COOLDOWN_SEC and (score_val - last_score) < 6.0:
+                            continue
+                    _OPP_LAST_SENT[key] = (now_ts, score_val)
+                    fresh_opps.append(cand)
+                    if len(fresh_opps) >= 3:
+                        break
+            for cand in fresh_opps:
+                sym = str(cand["symbol"]).upper()
+                pr = float(cand.get("price") or 0.0)
+                tp = cand.get("target_price")
+                sl = cand.get("stop_price")
+                sc = float(cand.get("score") or 0.0)
+                rsi = cand.get("rsi14")
+                rsn = str(cand.get("reasons") or "")
+                try:
+                    record_coin_opportunity_alert(
+                        symbol=sym,
+                        name=str(cand.get("name") or sym),
+                        timeframe=tf,
+                        price=pr,
+                        target_price=tp,
+                        stop_price=sl,
+                        score=sc,
+                        rsi14=rsi,
+                        reasons=rsn,
+                        kind="opportunity",
+                    )
+                except Exception:
+                    pass
+                upside_txt = f" → Hedef ${float(tp):,.4g}" if (tp and float(tp) > pr > 0) else ""
+                tf_lbl = "1S" if tf == "1h" else "1G"
+                push_custom_alert(
+                    title=f"Alınabilir Coin Fırsatı: {sym} ({tf_lbl})",
+                    message=f"Skor {sc:.0f} · ${pr:,.4g}{upside_txt} · {rsn[:90]}",
+                    symbol=sym,
+                    price=pr,
+                    kind="opportunity",
+                    meta={
+                        "timeframe": tf,
+                        "score": sc,
+                        "target_price": tp,
+                        "stop_price": sl,
+                        "rsi14": rsi,
+                        "reasons": rsn,
+                    },
+                    send_external=True,
+                )
 
     return {"scan_at": scan_at, "timeframes": summary_by_tf}
 

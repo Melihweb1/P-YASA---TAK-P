@@ -175,3 +175,48 @@ def push_alert_seq(events: list[dict]) -> None:
             if "_seq" not in ev:
                 base += 1
                 ev["_seq"] = base
+
+
+def push_custom_alert(
+    title: str,
+    message: str,
+    symbol: str = "",
+    price: float | None = None,
+    kind: str = "opportunity",
+    meta: dict | None = None,
+    send_external: bool = True,
+) -> dict:
+    """Tarayıcı/mobil canlı bildirim kuyruğuna (ve açıksa Telegram/Toast'a) anlık bildirim ekler."""
+    now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    ev = {
+        "id": f"{kind}-{symbol}-{int(datetime.now(timezone.utc).timestamp())}",
+        "kind": kind,
+        "symbol": symbol,
+        "title": title,
+        "message": message,
+        "price": price,
+        "meta": meta or {},
+        "triggered_at": now_iso,
+    }
+    with _ALERTS_LOCK:
+        base = max((a.get("_seq", 0) for a in RECENT_ALERTS), default=0)
+        ev["_seq"] = base + 1
+        RECENT_ALERTS.append(ev)
+        if len(RECENT_ALERTS) > 40:
+            del RECENT_ALERTS[:-40]
+
+    if send_external:
+        try:
+            settings = get_settings()
+            if settings.get("windows_toast"):
+                send_windows_toast(title, message)
+            if settings.get("telegram_enabled") and settings.get("telegram_token") and settings.get("telegram_chat_id"):
+                icon = "🟢" if kind == "opportunity" else ("🤖" if kind == "bot" else "🔔")
+                threading.Thread(
+                    target=send_telegram_message,
+                    args=(settings["telegram_token"], settings["telegram_chat_id"], f"{icon} {title}\n{message}"),
+                    daemon=True,
+                ).start()
+        except Exception:
+            pass
+    return ev
