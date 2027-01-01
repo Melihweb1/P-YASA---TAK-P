@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=53" />
+  <link rel="stylesheet" href="/styles.css?v=54" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -527,6 +527,15 @@
 
         <div class="paper-run-banner hidden" id="paperRunBanner"></div>
 
+        <!-- Binance / TradingView Tarzı Sade Alt Sekmeler -->
+        <div class="pro-subtabs" id="paperSubtabs" role="tablist" aria-label="Sanal hesap bölümleri">
+          <button type="button" class="pro-subtab active" data-ptab="positions">Pozisyonlar</button>
+          <button type="button" class="pro-subtab" data-ptab="trade">Al / Sat &amp; Risk</button>
+          <button type="button" class="pro-subtab" data-ptab="bot">Bot Ayarları</button>
+          <button type="button" class="pro-subtab" data-ptab="history">Geçmiş</button>
+        </div>
+
+        <div class="paper-tab-pane hidden" data-ptab-pane="bot">
         <form id="paperConfigForm" class="paper-cfg-grid">
           <label class="toggle-chip"><input type="checkbox" id="paperEnabled" /><span>Otomatik Çalıştır</span></label>
           <label class="toggle-chip" title="Açık pozisyonlara kademeli %50 Kâr Al + Başabaş + Stop emirleri ve güçlü coinlere dip alım emirleri otomatik kurar"><input type="checkbox" id="paperAutoOrders" checked /><span>Otomatik Emirler</span></label>
@@ -545,8 +554,10 @@
           <label title="Zirveden bu % düşüşte kârı koruyarak satar (0 = kapalı)">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.5" value="3" /></label>
           <button type="submit" class="ghost-btn">Ayarları Kaydet</button>
         </form>
+        </div>
 
         <!-- Manuel Alım / Satım & Bekleyen Emir Paneli -->
+        <div class="paper-tab-pane hidden" data-ptab-pane="trade">
         <div class="paper-order-card" id="paperOrderCard">
           <div class="po-head">
             <div class="po-title">Manuel Alım / Satım &amp; Emir Paneli</div>
@@ -665,8 +676,10 @@
             </div>
           </form>
         </div>
+        </div>
 
-        <div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
+        <div class="paper-tab-pane" data-ptab-pane="positions">
+        <div style="display:flex;flex-direction:column;gap:14px;margin-top:8px">
           <!-- Bekleyen Emirler (Açık Limit / Stop Emir Defteri) -->
           <div id="paperOrdersSection">
             <div class="po-sec-head">
@@ -696,6 +709,9 @@
             <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
             <div id="paperPositionsCards" class="pos-cards-grid"></div>
           </div>
+        </div>
+        </div>
+        <div class="paper-tab-pane hidden" data-ptab-pane="history">
           <div>
             <div class="side-label" style="margin-bottom:8px">İşlem Geçmişi (Emir Kayıtları)</div>
             <div class="table-wrap" style="max-height:280px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
@@ -1145,7 +1161,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=53"></script>
-  <script src="/app.js?v=53"></script>
+  <script src="/chart_studio.js?v=54"></script>
+  <script src="/app.js?v=54"></script>
 </body>
 </html>

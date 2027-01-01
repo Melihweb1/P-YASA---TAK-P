@@ -1873,17 +1873,18 @@
       posWrap.addEventListener("click", async (e) => {
         const ch = e.target.closest(".btn-paper-chart");
         if (ch) { switchView("studio", ch.dataset.pcsym); return; }
-        const ordB = e.target.closest(".btn-paper-order-pos");
-        if (ordB) {
-          const sym = ordB.dataset.posym;
-          const symInp = document.getElementById("paperOrderSym");
-          if (symInp) symInp.value = sym;
-          state.paperOrderSide = "SELL";
-          state.paperOrderType = "LIMIT";
-          updatePaperOrderTicketUI(true);
-          document.getElementById("paperOrderCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
-          return;
-        }
+      const ordB = e.target.closest(".btn-paper-order-pos");
+      if (ordB) {
+        const sym = ordB.dataset.posym;
+        const symInp = document.getElementById("paperOrderSym");
+        if (symInp) symInp.value = sym;
+        state.paperOrderSide = "SELL";
+        state.paperOrderType = "LIMIT";
+        if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
+        updatePaperOrderTicketUI(true);
+        document.getElementById("paperOrderCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
         const cl = e.target.closest(".btn-paper-close");
         if (cl) {
           const sym = cl.dataset.psym;
@@ -2968,6 +2969,20 @@
         if (id !== "paperOrderSlPrice" && id !== "paperSlPct") updatePaperOrderTicketUI(id === "paperOrderSym");
         updateRiskShieldUI();
       });
+    });
+
+    // Binance / TradingView tarzı Sanal Hesap alt sekmeleri
+    function switchPaperSubtab(tabName) {
+      document.querySelectorAll("#paperSubtabs .pro-subtab").forEach((b) => {
+        b.classList.toggle("active", b.dataset.ptab === tabName);
+      });
+      document.querySelectorAll("[data-ptab-pane]").forEach((p) => {
+        p.classList.toggle("hidden", p.dataset.ptabPane !== tabName);
+      });
+    }
+    window._switchPaperSubtab = switchPaperSubtab;
+    document.querySelectorAll("#paperSubtabs .pro-subtab").forEach((btn) => {
+      btn.addEventListener("click", () => switchPaperSubtab(btn.dataset.ptab));
     });
 
     // AI Risk Kalkanı profil & tek-tık uygulama
