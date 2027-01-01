@@ -546,17 +546,21 @@
     tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); if (state.view === "foreign") fetchForeign(); else fetchAssets(); }));
   }
 
+  function fundFavKey(code) { return `FUND:${String(code || "").toUpperCase()}`; }
   function renderUnifiedFundsSection(fundItems, totalFound, qTrim) {
     if (!el.unifiedFundsCard || !el.unifiedFundsTbody) return;
-    if (state.category !== "all" || !fundItems.length) {
+    const allowedCat = state.category === "all" || state.category === "fav";
+    if (!allowedCat || !fundItems.length) {
       el.unifiedFundsCard.classList.add("hidden");
       return;
     }
     el.unifiedFundsCard.classList.remove("hidden");
-    const shown = fundItems.slice(0, qTrim ? 40 : 12);
-    el.unifiedFundsMeta.textContent = qTrim
-      ? `${totalFound} eşleşen fon${totalFound > shown.length ? ` (ilk ${shown.length} gösteriliyor)` : ""}`
-      : `${totalFound} fondan öne çıkan ${shown.length} tanesi`;
+    const shown = fundItems.slice(0, (qTrim || state.category === "fav") ? 60 : 12);
+    el.unifiedFundsMeta.textContent = state.category === "fav"
+      ? `${totalFound} favori fon`
+      : (qTrim
+        ? `${totalFound} eşleşen fon${totalFound > shown.length ? ` (ilk ${shown.length} gösteriliyor)` : ""}`
+        : `${totalFound} fondan öne çıkan ${shown.length} tanesi`);
     el.unifiedFundsTbody.innerHTML = shown.map((f) => {
       const r1m = f.returns ? f.returns["1m"] : null;
       const r1y = f.returns ? f.returns["1y"] : null;
@@ -564,7 +568,9 @@
       const catLabel = FUND_CAT_LABELS[f.category] || f.category || "—";
       const invStr = f.investor_count ? Number(f.investor_count).toLocaleString("tr-TR") : "—";
       const inCmp = state.fundCompareCodes.includes(f.code);
+      const isFav = state.favorites.has(fundFavKey(f.code));
       return `<tr class="fund-row" data-fundcode="${esc(f.code)}">
+        <td class="col-fav"><button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav-fund="${esc(f.code)}" title="Favoriye ekle / çıkar">${isFav ? "★" : "☆"}</button></td>
         <td>
           <div class="fund-name-cell">
             <div class="fund-sym-line"><span class="fund-sym">${esc(f.code)}</span></div>
@@ -585,6 +591,16 @@
     }).join("");
     el.unifiedFundsTbody.querySelectorAll(".fund-row").forEach((tr) => {
       tr.addEventListener("click", (e) => {
+        const favBtn = e.target.closest("[data-fav-fund]");
+        if (favBtn) {
+          e.stopPropagation();
+          const fk = fundFavKey(favBtn.dataset.favFund);
+          state.favorites.has(fk) ? state.favorites.delete(fk) : state.favorites.add(fk);
+          saveFavorites();
+          renderFilterBars();
+          fetchAssets();
+          return;
+        }
         const cmpBtn = e.target.closest(".btn-cmp-chip");
         if (cmpBtn) { e.stopPropagation(); toggleFundCompareCode(cmpBtn.dataset.cmpcode); return; }
         openFundModal(tr.dataset.fundcode, false);
@@ -603,7 +619,7 @@
     let fundItems = [];
     const canReuseAssets = reuseAllAssets && reqCat === "all" && !qTrim && state.sortBy === "default" && state.allAssets.length > 0;
 
-    if (state.category === "all") {
+    if (state.category === "all" || state.category === "fav") {
       const canReuseFunds = !qTrim && Array.isArray(state.allFundsCache) && state.allFundsCacheVer === state.fundsVersion;
       const tasks = [];
       if (!canReuseAssets) tasks.push(fetch(`/api/assets?${p}`));
@@ -645,8 +661,12 @@
 
     if (state.category === "fav") {
       items = items.filter((it) => state.favorites.has(it.symbol));
+      fundItems = fundItems.filter((f) => state.favorites.has(fundFavKey(f.code)));
       const qn = normTr(state.query);
-      if (qn) items = items.filter((it) => qn.split(/\s+/).every((t) => normTr(`${it.symbol} ${it.name}`).includes(t)));
+      if (qn) {
+        items = items.filter((it) => qn.split(/\s+/).every((t) => normTr(`${it.symbol} ${it.name}`).includes(t)));
+        fundItems = fundItems.filter((f) => qn.split(/\s+/).every((t) => normTr(`${f.code} ${f.name}`).includes(t)));
+      }
     }
     const label = CAT_LABELS[state.category] || state.category;
     if (state.category === "all") {
@@ -655,6 +675,13 @@
         ? `Tümü · ${grand} sonuç (${items.length} piyasa · ${fundItems.length} fon)`
         : `${grand} toplam (${items.length} piyasa · ${fundItems.length} fon)`;
       if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", Boolean(qTrim && items.length === 0 && fundItems.length > 0));
+      renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
+    } else if (state.category === "fav") {
+      const grand = items.length + fundItems.length;
+      el.resultCountText.textContent = grand
+        ? `Favoriler · ${grand} (${items.length} piyasa · ${fundItems.length} fon)`
+        : "Henüz favori eklenmedi";
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", Boolean(items.length === 0 && fundItems.length > 0));
       renderUnifiedFundsSection(fundItems, fundItems.length, qTrim);
     } else {
       if (el.marketTableCard) el.marketTableCard.classList.remove("hidden");
@@ -1130,7 +1157,9 @@
       const catLabel = FUND_CAT_LABELS[f.category] || f.category || "—";
       const invStr = f.investor_count ? Number(f.investor_count).toLocaleString("tr-TR") : "—";
       const inCmp = state.fundCompareCodes.includes(f.code);
+      const isFav = state.favorites.has(fundFavKey(f.code));
       return `<tr class="fund-row" data-fundcode="${esc(f.code)}">
+        <td class="col-fav"><button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav-fund="${esc(f.code)}" title="Favoriye ekle / çıkar">${isFav ? "★" : "☆"}</button></td>
         <td>
           <div class="fund-name-cell">
             <div class="fund-sym-line"><span class="fund-sym">${esc(f.code)}</span></div>
@@ -1153,6 +1182,16 @@
 
     el.fundsTbody.querySelectorAll(".fund-row").forEach((tr) => {
       tr.addEventListener("click", (e) => {
+        const favBtn = e.target.closest("[data-fav-fund]");
+        if (favBtn) {
+          e.stopPropagation();
+          const fk = fundFavKey(favBtn.dataset.favFund);
+          state.favorites.has(fk) ? state.favorites.delete(fk) : state.favorites.add(fk);
+          saveFavorites();
+          renderFilterBars();
+          renderFundsRows();
+          return;
+        }
         const cmpBtn = e.target.closest(".btn-cmp-chip");
         if (cmpBtn) { e.stopPropagation(); toggleFundCompareCode(cmpBtn.dataset.cmpcode); return; }
         openFundModal(tr.dataset.fundcode, false);
