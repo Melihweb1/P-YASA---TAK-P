@@ -2169,6 +2169,103 @@ body {
   line-height: 1.3;
 }
 
+/* ============ Eğitim & Risk Yönetimi Akademisi (v63) ============ */
+.edu-hero-card {
+  background: linear-gradient(145deg, rgba(240, 185, 11, 0.11) 0%, #14171c 62%);
+  border: 1px solid rgba(240, 185, 11, 0.34);
+  border-radius: 12px;
+  padding: 16px 18px;
+  margin-bottom: 12px;
+}
+.edu-hero-card h3 { margin: 0 0 6px; font-size: 16.5px; color: #fcd535; }
+.edu-hero-card p { margin: 0; font-size: 13.2px; line-height: 1.55; color: #e2e8f0; }
+.edu-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.edu-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.edu-card h4 { margin: 0; font-size: 14.2px; color: #f8fafc; }
+.edu-card p { margin: 0; font-size: 12.6px; line-height: 1.52; color: #cbd5e1; }
+.edu-tag {
+  align-self: flex-start;
+  font-size: 9.8px;
+  font-weight: 800;
+  letter-spacing: 0.55px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #fcd535;
+  background: rgba(240, 185, 11, 0.14);
+  border: 1px solid rgba(240, 185, 11, 0.32);
+}
+.edu-tag.danger { color: #f6465d; background: rgba(246, 70, 93, 0.14); border-color: rgba(246, 70, 93, 0.34); }
+.edu-example {
+  margin-top: 4px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border-left: 2px solid #0ecb81;
+  font-size: 11.8px;
+  color: #d1fae5;
+}
+.edu-mini-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.edu-mini-table th, .edu-mini-table td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+.edu-mini-table th { color: var(--text-dim); font-size: 10.6px; }
+.edu-calc-card { padding: 14px 16px; }
+.edu-calc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.edu-calc-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11.4px; color: var(--text-muted); font-weight: 600; }
+.edu-calc-result {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.edu-calc-box {
+  background: #0d1015;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+.edu-calc-box span { display: block; font-size: 10.4px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.3px; }
+.edu-calc-box strong { display: block; font-size: 15px; color: #fcd535; font-family: var(--font-mono); margin-top: 2px; }
+.edu-check-sub { margin: 0 0 10px; font-size: 12px; color: var(--text-muted); }
+.edu-checklist { display: flex; flex-direction: column; gap: 8px; }
+.edu-checklist label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: #0d1015;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12.6px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.edu-checklist input[type="checkbox"] { width: 16px; height: 16px; accent-color: #f0b90b; flex-shrink: 0; }
+.edu-check-status { margin-top: 10px; font-size: 12.4px; font-weight: 700; color: #fcd535; }
+.edu-check-status.ready { color: #0ecb81; }
+.edu-list { margin: 2px 0 0 16px; padding: 0; font-size: 12.4px; line-height: 1.62; color: #cbd5e1; }
+.edu-list li { margin-bottom: 4px; }
+.edu-disclaimer {
+  padding: 10px 13px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  font-size: 11.4px;
+  color: var(--text-muted);
+  text-align: center;
+}
+@media (max-width: 720px) {
+  .edu-grid-2, .edu-calc-grid, .edu-calc-result { grid-template-columns: 1fr; }
+}
+
 .toast { border-color: #f0b90b !important; }
 
 /* Sanal Hesap 5'li Net Para Dağılım Kartları */

@@ -299,7 +299,7 @@
   function switchView(v, symForStudio = null) {
     state.view = v;
     el.navTabs.forEach((b) => b.classList.toggle("active", b.dataset.view === v));
-    ["markets", "foreign", "analysis", "studio", "portfolio", "alarms", "users", "news"].forEach((name) => {
+    ["markets", "foreign", "analysis", "studio", "portfolio", "alarms", "users", "news", "edu"].forEach((name) => {
       const pane = document.getElementById(`view-${name}`);
       if (pane) pane.classList.toggle("hidden", name !== v);
     });
@@ -315,6 +315,7 @@
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "users") { fetchAdminUsers(); }
     else if (v === "news") fetchNews();
+    else if (v === "edu") { if (typeof updateEduCalc === "function") updateEduCalc(); }
   }
 
   function syncMarketFundsMode() {
@@ -3195,6 +3196,50 @@
         pnlModal.classList.add("hidden");
       }
     });
+  }
+
+  // Eğitim Akademisi (sekmeler, mini risk hesaplayıcı, işlem öncesi kontrol listesi)
+  document.querySelectorAll("#eduSubtabs .pro-subtab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = btn.dataset.etab;
+      document.querySelectorAll("#eduSubtabs .pro-subtab").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("[data-etab-pane]").forEach((p) => p.classList.toggle("hidden", p.dataset.etabPane !== t));
+    });
+  });
+
+  function updateEduCalc() {
+    const out = document.getElementById("eduCalcResult");
+    if (!out) return;
+    const budget = Math.max(0, Number(document.getElementById("eduBudget")?.value || 100000));
+    const riskPct = Math.max(0.1, Number(document.getElementById("eduRiskPct")?.value || 2));
+    const stopPct = Math.max(0.5, Number(document.getElementById("eduStopPct")?.value || 5));
+    const maxLoss = budget * (riskPct / 100);
+    const recPos = Math.min(budget, maxLoss / (stopPct / 100));
+    const pctOfBudget = budget > 0 ? (recPos / budget) * 100 : 0;
+    out.innerHTML = `
+      <div class="edu-calc-box"><span>Önerilen İşlem Tutarı</span><strong>${fmtTry(Math.round(recPos))}</strong></div>
+      <div class="edu-calc-box"><span>Stop Olursa Maks. Zarar</span><strong style="color:#f6465d">${fmtTry(Math.round(maxLoss))}</strong></div>
+      <div class="edu-calc-box"><span>Bütçe Payı</span><strong style="color:#0ecb81">%${pctOfBudget.toFixed(1)}</strong></div>`;
+  }
+  ["eduBudget", "eduRiskPct", "eduStopPct"].forEach((id) => {
+    const el2 = document.getElementById(id);
+    if (el2) el2.addEventListener("input", updateEduCalc);
+    if (el2) el2.addEventListener("change", updateEduCalc);
+  });
+  updateEduCalc();
+
+  const eduChecklist = document.getElementById("eduChecklist");
+  const eduCheckStatus = document.getElementById("eduCheckStatus");
+  if (eduChecklist && eduCheckStatus) {
+    const refreshChecklist = () => {
+      const boxes = eduChecklist.querySelectorAll('input[type="checkbox"]');
+      const checked = [...boxes].filter((x) => x.checked).length;
+      eduCheckStatus.classList.toggle("ready", checked === boxes.length);
+      eduCheckStatus.textContent = checked === boxes.length
+        ? "5 / 5 tamam — Disiplinli işlem için hazırsın!"
+        : `${checked} / ${boxes.length} tamamlandı`;
+    };
+    eduChecklist.addEventListener("change", refreshChecklist);
   }
 
   document.addEventListener("keydown", (e) => {
