@@ -94,8 +94,8 @@
       width: 13px;
       height: 13px;
       border-radius: 3.5px;
-      background: linear-gradient(135deg, #2962ff, #26a69a);
-      box-shadow: 0 0 18px rgba(41, 98, 255, 0.72);
+      background: linear-gradient(135deg, #f0b90b, #26a69a);
+      box-shadow: 0 0 18px rgba(240, 185, 11, 0.72);
     }
     .brand-name {
       font-size: 16.5px;
@@ -143,7 +143,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 1px;
-      color: #7aa2ff;
+      color: #fcd535;
       margin-bottom: 14px;
     }
     .show-center h2 {
@@ -152,7 +152,7 @@
       line-height: 1.12;
       letter-spacing: -0.9px;
       font-weight: 800;
-      background: linear-gradient(110deg, #ffffff 0%, #cbd5e1 62%, #7aa2ff 100%);
+      background: linear-gradient(110deg, #ffffff 0%, #cbd5e1 62%, #fcd535 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
@@ -193,7 +193,7 @@
       display: grid;
       place-items: center;
       padding: 28px 24px;
-      background: radial-gradient(circle at 50% 0%, rgba(41, 98, 255, 0.08), transparent 46%), var(--bg);
+      background: radial-gradient(circle at 50% 0%, rgba(240, 185, 11, 0.08), transparent 46%), var(--bg);
     }
     .auth-card {
       width: min(410px, 100%);
@@ -221,11 +221,11 @@
       margin: 0 auto 14px;
       display: grid;
       place-items: center;
-      background: linear-gradient(135deg, rgba(41, 98, 255, 0.2), rgba(38, 166, 154, 0.16));
-      border: 1px solid rgba(41, 98, 255, 0.38);
-      box-shadow: 0 0 24px rgba(41, 98, 255, 0.2);
+      background: linear-gradient(135deg, rgba(240, 185, 11, 0.2), rgba(38, 166, 154, 0.16));
+      border: 1px solid rgba(240, 185, 11, 0.38);
+      box-shadow: 0 0 24px rgba(240, 185, 11, 0.2);
     }
-    .lock-icon-wrap svg { width: 22px; height: 22px; stroke: #93c5fd; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .lock-icon-wrap svg { width: 22px; height: 22px; stroke: #fde68a; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
     .card-title {
       margin: 0;
@@ -322,7 +322,7 @@
     .input-wrap input:focus {
       border-color: var(--accent);
       background: #0b0f18;
-      box-shadow: 0 0 0 3px rgba(41, 98, 255, 0.2);
+      box-shadow: 0 0 0 3px rgba(240, 185, 11, 0.2);
     }
     .eye-btn {
       position: absolute;
@@ -387,12 +387,12 @@
       align-items: center;
       justify-content: center;
       gap: 8px;
-      box-shadow: 0 10px 26px rgba(41, 98, 255, 0.34);
+      box-shadow: 0 10px 26px rgba(240, 185, 11, 0.34);
       transition: transform 0.12s, box-shadow 0.14s, opacity 0.14s;
     }
     .submit-btn:hover:not(:disabled) {
       transform: translateY(-1px);
-      box-shadow: 0 14px 30px rgba(41, 98, 255, 0.44);
+      box-shadow: 0 14px 30px rgba(240, 185, 11, 0.44);
     }
     .submit-btn:disabled { opacity: 0.65; cursor: wait; }
 
@@ -453,7 +453,7 @@
         </defs>
         <path d="M0,265 L65,245 L120,258 L185,212 L250,224 L315,172 L385,188 L455,134 L525,148 L600,92 L670,112 L740,56 L800,72 L800,320 L0,320 Z" fill="url(#areaGrad)"/>
         <path d="M0,265 L65,245 L120,258 L185,212 L250,224 L315,172 L385,188 L455,134 L525,148 L600,92 L670,112 L740,56 L800,72" fill="none" stroke="#26a69a" stroke-width="2.5"/>
-        <path d="M0,285 L90,272 L180,248 L270,235 L360,210 L450,180 L540,162 L630,136 L720,112 L800,96" fill="none" stroke="#2962ff" stroke-width="1.6" stroke-dasharray="6 5" opacity="0.75"/>
+        <path d="M0,285 L90,272 L180,248 L270,235 L360,210 L450,180 L540,162 L630,136 L720,112 L800,96" fill="none" stroke="#f0b90b" stroke-width="1.6" stroke-dasharray="6 5" opacity="0.75"/>
       </svg>
 
       <div class="show-top">
@@ -503,7 +503,7 @@
           <svg viewBox="0 0 24 24">
             <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
             <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
-            <circle cx="12" cy="16" r="1.2" fill="#93c5fd" stroke="none"></circle>
+            <circle cx="12" cy="16" r="1.2" fill="#fde68a" stroke="none"></circle>
           </svg>
         </div>
 
@@ -629,7 +629,7 @@
           if (!target) return;
           const isPw = target.type === "password";
           target.type = isPw ? "text" : "password";
-          btn.style.color = isPw ? "#7aa2ff" : "";
+          btn.style.color = isPw ? "#fcd535" : "";
         });
       });
 
@@ -683,7 +683,7 @@
         const pct = Math.min(100, Math.round((sc / 6) * 100));
         strengthFill.style.width = `${pct}%`;
         if (sc >= 5) { strengthFill.style.background = "#26a69a"; strengthText.textContent = "Çok Güçlü"; strengthText.style.color = "#26a69a"; }
-        else if (sc >= 4) { strengthFill.style.background = "#2962ff"; strengthText.textContent = "Güçlü"; strengthText.style.color = "#7aa2ff"; }
+        else if (sc >= 4) { strengthFill.style.background = "#f0b90b"; strengthText.textContent = "Güçlü"; strengthText.style.color = "#fcd535"; }
         else if (sc >= 3) { strengthFill.style.background = "#f59e0b"; strengthText.textContent = "Orta"; strengthText.style.color = "#f59e0b"; }
         else { strengthFill.style.background = "#ef5350"; strengthText.textContent = "Zayıf"; strengthText.style.color = "#ef5350"; }
       }
