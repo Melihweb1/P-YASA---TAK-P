@@ -904,8 +904,12 @@
         : (u.last_device ? esc(u.last_device) : "");
       return `
       <tr>
-        <td><strong>${esc(u.username)}</strong></td>
-        <td><span class="presence-badge ${pCls}"><span class="p-dot"></span>${pTxt}</span></td>
+        <td>
+          <div class="user-name-cell">
+            <strong>${esc(u.username)}</strong>
+            <span class="presence-badge ${pCls}"><span class="p-dot"></span>${pTxt}</span>
+          </div>
+        </td>
         <td class="user-seen-cell">${esc(fmtRelativeTr(u.last_seen_at))}${devNote ? `<small>${devNote}</small>` : ""}</td>
         <td><span class="signal-badge ${u.role === "admin" ? "positive" : "neutral"}">${u.role === "admin" ? "Yönetici" : "Kullanıcı"}</span></td>
         <td>${u.totp_enabled ? "Aktif" : "Kapalı"}</td>

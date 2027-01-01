@@ -232,6 +232,12 @@ html, body {
 
 /* Veri Sağlığı Modal */
 /* Kullanıcı Çevrimiçi / Oturum Rozeti */
+.user-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .presence-badge {
   display: inline-flex;
   align-items: center;
