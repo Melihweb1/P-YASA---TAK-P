@@ -205,6 +205,12 @@
   }
   function saveFavorites() {
     try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...state.favorites])); } catch {}
+    // Favoriler sekmesindeki sayacı anlık güncelle (sunucu beklemeden)
+    if (el.filterBar) {
+      el.filterBar._lastHtml = null;
+      const favBadge = el.filterBar.querySelector('.filter-btn[data-cat="fav"] .count-badge');
+      if (favBadge) favBadge.textContent = String(state.favorites.size);
+    }
   }
 
   function showToast(msg) {
@@ -672,14 +678,34 @@
   function renderAssetRows(tbody, items, emptyText) {
     const isBistMode = state.category === "bist30" || state.category === "bist100";
     const tryHead = document.getElementById("marketTryColHead");
+    const tryLbl = document.getElementById("marketTryColLabel");
+    const tryInd = tryHead ? tryHead.querySelector(".sort-ind") : null;
     if (tryHead) {
       if (isBistMode) {
         const hasAnyVol = items.some((x) => Number(x.volume) > 0);
-        tryHead.textContent = hasAnyVol ? "Hacim" : "Gün İçi Aralık";
+        if (tryLbl) tryLbl.textContent = hasAnyVol ? "Hacim" : "Gün İçi Aralık";
+        else tryHead.textContent = hasAnyVol ? "Hacim" : "Gün İçi Aralık";
+        if (hasAnyVol) {
+          tryHead.classList.add("sortable");
+          tryHead.dataset.sort = "volume";
+        } else {
+          tryHead.classList.remove("sortable");
+          delete tryHead.dataset.sort;
+          if (tryInd) tryInd.textContent = "";
+        }
       } else {
-        tryHead.textContent = "TL Karşılığı";
+        if (tryLbl) tryLbl.textContent = "TL Karşılığı";
+        else tryHead.textContent = "TL Karşılığı";
+        tryHead.classList.remove("sortable");
+        delete tryHead.dataset.sort;
+        if (tryInd) tryInd.textContent = "";
+        if (state.sortBy === "volume") { state.sortBy = "default"; state.sortDir = "asc"; }
       }
     }
+    document.querySelectorAll(".data-table th.sortable").forEach((th) => {
+      const ind = th.querySelector(".sort-ind");
+      if (ind) ind.textContent = th.dataset.sort === state.sortBy ? (state.sortDir === "asc" ? "▲" : "▼") : "";
+    });
     if (!items.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="table-message"><div class="empty-state"><div class="empty-title">${esc(emptyText)}</div><div class="empty-desc">Arama yalnızca seçili kategori içinde yapılır.</div></div></td></tr>`;
       return;
@@ -714,7 +740,18 @@
     }).join("");
     tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".fav-btn") && !e.target.closest(".mini-ai-btn")) switchView("studio", tr.dataset.symbol); }));
     tbody.querySelectorAll(".mini-ai-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); switchView("studio", b.dataset.aiSym, true); }));
-    tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); fetchAssets(); }));
+    tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const s = b.dataset.fav;
+      const adding = !state.favorites.has(s);
+      if (adding) state.favorites.add(s); else state.favorites.delete(s);
+      saveFavorites();
+      b.classList.toggle("active", adding);
+      b.textContent = adding ? "★" : "☆";
+      renderFilterBars();
+      showToast(adding ? `${s} favorilere eklendi.` : `${s} favorilerden çıkarıldı.`);
+      if (state.category === "fav") fetchAssets();
+    }));
   }
 
   function fundFavKey(code) { return `FUND:${String(code || "").toUpperCase()}`; }
@@ -2833,7 +2870,19 @@
   if (el.coinActionChips) el.coinActionChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.coinActionChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.coinAction = c.dataset.cact; fetchCoinSignals(); }));
   el.newsCatChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.newsCatChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.newsCat = c.dataset.ncat; fetchNews(); }));
 
-  document.querySelectorAll(".data-table th.sortable").forEach((th) => th.addEventListener("click", () => { const c = th.dataset.sort; state.sortDir = state.sortBy === c ? (state.sortDir === "asc" ? "desc" : "asc") : (c === "price" || c === "change_pct" ? "desc" : "asc"); state.sortBy = c; fetchAssets(); }));
+  // Olay delegasyonu: dinamik olarak sortable olan HACİM başlığı da tıklanabilsin
+  const marketHeadRow = document.querySelector("#marketTableCard thead tr");
+  if (marketHeadRow) {
+    marketHeadRow.addEventListener("click", (e) => {
+      const th = e.target.closest("th.sortable");
+      if (!th || !th.dataset.sort) return;
+      const c = th.dataset.sort;
+      const descDefault = (c === "price" || c === "change_pct" || c === "volume");
+      state.sortDir = state.sortBy === c ? (state.sortDir === "asc" ? "desc" : "asc") : (descDefault ? "desc" : "asc");
+      state.sortBy = c;
+      fetchAssets();
+    });
+  }
   document.querySelectorAll(".data-table th.sortable-a").forEach((th) => th.addEventListener("click", () => { const c = th.dataset.sort; state.aSortDir = state.aSortBy === c ? (state.aSortDir === "asc" ? "desc" : "asc") : (c === "symbol" ? "asc" : "desc"); state.aSortBy = c; fetchAnalysis(); }));
 
   el.pfForm.addEventListener("submit", async (e) => {
@@ -3560,8 +3609,13 @@
           const warnsHtml = (cc.warning_items && cc.warning_items.length)
             ? `<table class="dh-warn-table"><thead><tr><th>Sembol</th><th class="num">${esc(cc.warning_items[0].source_a || "Kaynak A")}</th><th class="num">${esc(cc.warning_items[0].source_b || "Kaynak B")}</th><th class="num">Fark</th></tr></thead><tbody>${cc.warning_items.map((w) => `<tr><td><strong>${esc(w.symbol)}</strong></td><td class="num mono">${Number(w.price_a || 0).toFixed(4)}</td><td class="num mono">${Number(w.price_b || 0).toFixed(4)}</td><td class="num mono">${Number(w.diff_pct || 0).toFixed(2)}%</td></tr>`).join("")}</tbody></table>`
             : "";
+          const liveStatusHtml = `<div class="dh-card" style="grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px">
+            <span>Canlı Bağlantı Durumu</span>
+            <strong style="color:#0ecb81;font-size:12.5px">● Sunucu Aktif · ${d.cloud_db ? "Turso Bulut Bağlı" : "Yerel DB"} · Kaynaklar: Binance / Yahoo / Truncgil / TEFAS</strong>
+          </div>`;
           body.innerHTML = `
             <div class="dh-grid">
+              ${liveStatusHtml}
               <div class="dh-card"><span>Piyasa Varlıkları</span><strong class="mono">${d.ok_assets}/${d.total_assets}</strong><em>Son tur: ${runAt} (${run.succeeded ?? 0} başarılı · ${run.failed ?? 0} hata)</em></div>
               <div class="dh-card"><span>Çapraz Doğrulama</span><strong class="mono">${cc.verified ?? 0}/${cc.total ?? 0} doğrulandı</strong><em>${cc.warnings ? `${cc.warnings} uyarı var` : "Sapma yok"}</em></div>
               <div class="dh-card"><span>TEFAS Fonları</span><strong class="mono">${f.count ?? 0} fon</strong><em>${esc(f.note || "—")}</em></div>
@@ -3577,6 +3631,16 @@
   if (dhBtn && dhModal) {
     dhBtn.addEventListener("click", () => {
       dhModal.classList.remove("hidden");
+      const sub = document.getElementById("dhSubtitle");
+      const body = document.getElementById("dhBody");
+      if (sub) sub.textContent = "Canlı veri kaynakları ve uyarılar kontrol ediliyor…";
+      if (body && !body.innerHTML.trim()) body.innerHTML = `<div style="padding:16px 0;color:var(--text-dim)">Kontrol ediliyor…</div>`;
+      fetchDataHealth(true);
+    });
+    const dhRef = document.getElementById("dhRefreshBtn");
+    if (dhRef) dhRef.addEventListener("click", () => {
+      const sub = document.getElementById("dhSubtitle");
+      if (sub) sub.textContent = "Yenileniyor…";
       fetchDataHealth(true);
     });
     dhModal.addEventListener("click", (e) => {

@@ -925,10 +925,30 @@ html, body {
 }
 .btn-solid:hover { background: var(--accent-hover); }
 
-@keyframes flashUp { 0% { background-color: rgba(38, 166, 154, 0.25); } 100% { background-color: transparent; } }
-@keyframes flashDown { 0% { background-color: rgba(239, 83, 80, 0.25); } 100% { background-color: transparent; } }
-.flash-up { animation: flashUp 1.1s ease-out; }
-.flash-down { animation: flashDown 1.1s ease-out; }
+@keyframes flashUp {
+  0% { background-color: rgba(14, 203, 129, 0.34); }
+  100% { background-color: transparent; }
+}
+@keyframes flashDown {
+  0% { background-color: rgba(246, 70, 93, 0.34); }
+  100% { background-color: transparent; }
+}
+@keyframes flashRowUp {
+  0% { background-color: rgba(14, 203, 129, 0.11); }
+  100% { background-color: transparent; }
+}
+@keyframes flashRowDown {
+  0% { background-color: rgba(246, 70, 93, 0.11); }
+  100% { background-color: transparent; }
+}
+.flash-up { animation: flashRowUp 450ms ease-out; }
+.flash-down { animation: flashRowDown 450ms ease-out; }
+.flash-up td:nth-child(3) { animation: flashUp 450ms ease-out; border-radius: 5px; }
+.flash-down td:nth-child(3) { animation: flashDown 450ms ease-out; border-radius: 5px; }
+.data-table th.sortable { cursor: pointer; user-select: none; }
+.data-table th.sortable:hover { color: #fcd535 !important; }
+.data-table th.sortable .sort-ind { display: inline-block; margin-left: 3px; font-size: 9.5px; color: #fcd535; opacity: 0.9; }
+.data-table th.sortable .sort-ind:empty::after { content: "⇅"; opacity: 0.35; color: var(--text-dim); }
 
 /* ============ Analiz & Coin Tarayıcı Kartları ============ */
 .score-cell { display: flex; align-items: center; gap: 7px; min-width: 86px; }

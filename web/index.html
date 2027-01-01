@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=69" />
+  <link rel="stylesheet" href="/styles.css?v=70" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -133,7 +133,7 @@
                 <th class="col-fav">★</th>
                 <th class="sortable" data-sort="symbol">Varlık <span class="sort-ind"></span></th>
                 <th class="sortable num" data-sort="price">Fiyat <span class="sort-ind"></span></th>
-                <th class="num hide-sm" id="marketTryColHead">TL Karşılığı</th>
+                <th class="num hide-sm" id="marketTryColHead"><span id="marketTryColLabel">TL Karşılığı</span> <span class="sort-ind"></span></th>
                 <th class="sortable num" data-sort="change_pct">Değişim <span class="sort-ind"></span></th>
                 <th class="num hide-md">Gün İçi</th>
                 <th class="col-spark hide-md">Trend</th>
@@ -1460,10 +1460,13 @@
     <div class="modal-panel" style="max-width:640px">
       <div class="modal-head">
         <div>
-          <h3>Veri Sağlığı &amp; Sistem Durumu</h3>
+          <h3>Veri Sağlığı &amp; Canlı Bağlantı Durumu</h3>
           <p id="dhSubtitle">Yükleniyor…</p>
         </div>
-        <button type="button" class="modal-close" data-close="dataHealthModal">✕</button>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button type="button" class="ghost-btn" id="dhRefreshBtn" style="padding:4px 10px;font-size:11.5px">↻ Yenile</button>
+          <button type="button" class="modal-close" data-close="dataHealthModal">✕</button>
+        </div>
       </div>
       <div id="dhBody" class="dh-body">Yükleniyor…</div>
     </div>
@@ -1519,7 +1522,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=69"></script>
-  <script src="/app.js?v=69"></script>
+  <script src="/chart_studio.js?v=70"></script>
+  <script src="/app.js?v=70"></script>
 </body>
 </html>
