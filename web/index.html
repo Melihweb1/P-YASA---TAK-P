@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=52" />
+  <link rel="stylesheet" href="/styles.css?v=53" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -694,23 +694,7 @@
 
           <div>
             <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
-            <div class="table-wrap" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Coin / Tarih</th>
-                    <th class="num">Adet</th>
-                    <th class="num">Alış Fiyatı</th>
-                    <th class="num">Canlı Fiyat</th>
-                    <th class="num">Maliyet / Değer (₺)</th>
-                    <th class="num">Stop / Hedef</th>
-                    <th class="num">K / Z (₺ · %)</th>
-                    <th class="col-action"></th>
-                  </tr>
-                </thead>
-                <tbody id="paperPositionsTbody"></tbody>
-              </table>
-            </div>
+            <div id="paperPositionsCards" class="pos-cards-grid"></div>
           </div>
           <div>
             <div class="side-label" style="margin-bottom:8px">İşlem Geçmişi (Emir Kayıtları)</div>
@@ -1161,7 +1145,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=52"></script>
-  <script src="/app.js?v=52"></script>
+  <script src="/chart_studio.js?v=53"></script>
+  <script src="/app.js?v=53"></script>
 </body>
 </html>

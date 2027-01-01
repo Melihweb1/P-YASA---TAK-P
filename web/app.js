@@ -1649,9 +1649,9 @@
 
   async function fetchPaperTrading(syncForm = true) {
     const kpiEl = document.getElementById("paperKpis");
-    const posEl = document.getElementById("paperPositionsTbody");
+    const posWrapEl = document.getElementById("paperPositionsCards");
     const trdEl = document.getElementById("paperTradesTbody");
-    if (!kpiEl || !posEl || !trdEl) return;
+    if (!kpiEl || !posWrapEl || !trdEl) return;
     if (!syncForm && state.paperFetchInFlight) return;
     state.paperFetchInFlight = true;
     try {
@@ -1867,6 +1867,137 @@
       }
     }
 
+    const posWrap = document.getElementById("paperPositionsCards");
+    if (posWrap && !posWrap._delegated) {
+      posWrap._delegated = true;
+      posWrap.addEventListener("click", async (e) => {
+        const ch = e.target.closest(".btn-paper-chart");
+        if (ch) { switchView("studio", ch.dataset.pcsym); return; }
+        const ordB = e.target.closest(".btn-paper-order-pos");
+        if (ordB) {
+          const sym = ordB.dataset.posym;
+          const symInp = document.getElementById("paperOrderSym");
+          if (symInp) symInp.value = sym;
+          state.paperOrderSide = "SELL";
+          state.paperOrderType = "LIMIT";
+          updatePaperOrderTicketUI(true);
+          document.getElementById("paperOrderCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+        const cl = e.target.closest(".btn-paper-close");
+        if (cl) {
+          const sym = cl.dataset.psym;
+          const btnText = cl.textContent;
+          cl.disabled = true;
+          cl.textContent = "Satılıyor…";
+          try {
+            const res = await fetch("/api/paper/sell", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Requested-With": "PiyasaAnaliz" },
+              body: JSON.stringify({ symbol: sym }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.summary) {
+              renderPaperTrading(data.summary, false);
+              showToast(data.message || `${sym} satıldı.`);
+              fetchLeaderboard();
+            } else {
+              showToast(data.error || data.message || "Satış başarısız.");
+              cl.disabled = false;
+              cl.textContent = btnText;
+            }
+          } catch {
+            showToast("Bağlantı hatası.");
+            cl.disabled = false;
+            cl.textContent = btnText;
+          }
+        }
+      });
+    }
+    if (posWrap) {
+      const positions = d.positions || [];
+      if (!positions.length) {
+        posWrap.innerHTML = `<div class="pos-empty-card">Açık sanal pozisyon yok. Yukarıdan alım yapabilir veya <strong>Sinyal Turu Çalıştır</strong>'a basabilirsin.</div>`;
+      } else {
+        const fmtHeld = (iso) => {
+          if (!iso) return "";
+          const dt = new Date(iso);
+          if (Number.isNaN(dt.getTime())) return "";
+          const mins = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 60000));
+          if (mins < 60) return `${mins} dk oldu`;
+          const hrs = Math.floor(mins / 60);
+          if (hrs < 24) return `${hrs} sa ${mins % 60} dk oldu`;
+          const days = Math.floor(hrs / 24);
+          return `${days} gün ${hrs % 24} sa oldu`;
+        };
+        const usdTryNow = Number(d.usd_try || 0);
+        posWrap.innerHTML = positions.map((p) => {
+          const isUp = Number(p.unrealized_pnl || 0) >= 0;
+          const prevP = state.lastPaperPrices.get(p.symbol);
+          const curP = Number(p.live_price);
+          let flash = "";
+          if (prevP !== undefined && Number.isFinite(curP)) {
+            flash = curP > prevP + 1e-12 ? "flash-up" : curP < prevP - 1e-12 ? "flash-down" : "";
+          }
+          if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
+          const stopTag = p.stop_mode === "trailing"
+            ? `<span class="cat-dot" style="color:#2dd4bf;border-color:rgba(45,212,191,.4)">TRAIL</span>`
+            : p.stop_mode === "breakeven"
+              ? `<span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.4)">BE</span>`
+              : "";
+          const entryTryUnit = usdTryNow > 0 ? (Number(p.entry_price) * usdTryNow) : 0;
+          const feePaid = Number(p.fee_paid || 0);
+          const netAfterFee = Number(p.unrealized_pnl || 0) - feePaid;
+          const heldTxt = fmtHeld(p.opened_at);
+          return `<div class="pos-card ${isUp ? "is-up" : "is-down"}" data-pos-sym="${esc(p.symbol)}">
+            <div class="pos-card-head">
+              <div>
+                <div class="pos-card-sym">
+                  <strong>${esc(p.symbol)}</strong>
+                  ${stopTag}
+                </div>
+                <div class="pos-card-date">Alım: <b>${fmtDateTimeTr(p.opened_at)}</b>${heldTxt ? ` · ${heldTxt}` : ""}</div>
+              </div>
+              <div class="pos-card-pnl">
+                <strong class="mono ${isUp ? "text-green" : "text-red"}">${isUp ? "+" : ""}${fmtTry(p.unrealized_pnl)}</strong>
+                <span class="mono ${isUp ? "up" : "down"}">${fmtPct(p.unrealized_pct)}</span>
+              </div>
+            </div>
+            <div class="pos-card-stats">
+              <div class="pos-stat">
+                <span>Kaç Adet Aldım</span>
+                <strong>${fmtQty(p.quantity)} ${esc(p.symbol)}</strong>
+                <small>Maliyet: ${fmtTry(p.cost_try ?? p.cost_usd)}</small>
+              </div>
+              <div class="pos-stat">
+                <span>Kaçtan Aldım</span>
+                <strong>${fmtPrice(p.entry_price, "USD")}</strong>
+                <small>${entryTryUnit > 0 ? `≈ ${fmtTry(entryTryUnit)} / adet` : "—"}</small>
+              </div>
+              <div class="pos-stat">
+                <span>Canlı Fiyat</span>
+                <strong class="${flash}">${fmtPrice(p.live_price, "USD")}</strong>
+                <small>Değer: ${fmtTry(p.market_value)}</small>
+              </div>
+              <div class="pos-stat">
+                <span>Stop / Hedef</span>
+                <strong style="color:#f87171">${fmtPrice(p.stop_price, "USD")}</strong>
+                <small style="color:#34d399">Hedef: ${fmtPrice(p.target_price, "USD")}</small>
+              </div>
+            </div>
+            <div class="pos-card-foot">
+              <span class="pos-card-note">Komisyon dahil net: <b class="mono ${netAfterFee >= 0 ? "text-green" : "text-red"}">${netAfterFee >= 0 ? "+" : ""}${fmtTry(netAfterFee)}</b></span>
+              <div class="pos-card-actions">
+                <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Grafik</button>
+                <button type="button" class="ghost-btn btn-paper-order-pos" data-posym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Emir</button>
+                <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 10px;font-size:11px">Sat</button>
+              </div>
+            </div>
+          </div>`;
+        }).join("");
+      }
+    }
+
     const posEl = document.getElementById("paperPositionsTbody");
     if (posEl && !posEl._delegated) {
       posEl._delegated = true;
@@ -1908,7 +2039,8 @@
 
     const positions = d.positions || [];
     const symKey = positions.map((p) => `${p.symbol}:${p.opened_at}:${Number(p.quantity).toFixed(6)}`).join("|");
-    if (!positions.length) {
+    if (posEl) {
+      if (!positions.length) {
       const emptyPosHtml = `<tr><td colspan="8" class="table-message" style="padding:20px;font-size:12px">Açık sanal pozisyon yok. Yukarıdaki Emir Panelinden alım yap veya <strong>Sinyal Turu Çalıştır</strong>'a bas.</td></tr>`;
       if (posEl._lastSyms !== "__empty__") {
         posEl.innerHTML = emptyPosHtml;
@@ -1979,6 +2111,7 @@
       </tr>`;
       }).join("");
       posEl._lastSyms = symKey;
+      }
     }
 
     const trdEl = document.getElementById("paperTradesTbody");
