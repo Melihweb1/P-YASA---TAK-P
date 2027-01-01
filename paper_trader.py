@@ -1335,7 +1335,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     need_syms = [str(r["symbol"]).upper().strip() for r in pos_rows] + [
         str(r["symbol"]).upper().strip() for r in order_rows
     ]
-    live_prices, live_updated_at, price_source = _get_live_coin_prices(need_syms, max_age_sec=3.0)
+    live_prices, live_updated_at, price_source = _get_live_coin_prices(need_syms, max_age_sec=6.0)
 
     # Açık bekleyen emirlerden hedef fiyatı canlı fiyatta aşan varsa anında gerçekleştir
     if not _skip_order_check and order_rows:
@@ -1519,7 +1519,7 @@ def get_paper_leaderboard(current_user: str = "") -> dict:
         stat_rows = c_stats.fetchall()
 
     all_syms = sorted({str(p["symbol"]).upper().strip() for p in pos_rows if p["symbol"]})
-    live_prices, live_upd, _src = _get_live_coin_prices(all_syms, max_age_sec=8.0) if all_syms else ({}, None, None)
+    live_prices, live_upd, _src = _get_live_coin_prices(all_syms, max_age_sec=10.0) if all_syms else ({}, None, None)
 
     pos_val_by_owner: dict[str, float] = {}
     pos_cnt_by_owner: dict[str, int] = {}

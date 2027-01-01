@@ -527,6 +527,12 @@ def _cache_get(key: tuple):
     return None
 
 
+def _cache_del(*keys: tuple) -> None:
+    with _CACHE_LOCK:
+        for k in keys:
+            _READ_CACHE.pop(k, None)
+
+
 def _cache_set(key: tuple, val, ttl_sec: float = 30.0) -> None:
     now = time.time()
     with _CACHE_LOCK:
@@ -987,7 +993,12 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/portfolio":
-            send_json(self, list_portfolio_summary(owner=sess["username"]))
+            pkey = ("portfolio_summary", sess["username"])
+            data = _cache_get(pkey)
+            if data is None:
+                data = list_portfolio_summary(owner=sess["username"])
+                _cache_set(pkey, data, ttl_sec=15.0)
+            send_json(self, data)
             return
 
         if path == "/api/admin/users":
@@ -1053,7 +1064,12 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/paper":
-            send_json(self, get_paper_summary(owner=sess["username"]))
+            pkey = ("paper_summary", sess["username"])
+            data = _cache_get(pkey)
+            if data is None:
+                data = get_paper_summary(owner=sess["username"])
+                _cache_set(pkey, data, ttl_sec=4.0)
+            send_json(self, data)
             return
 
         if path.startswith("/api/paper/markers/"):
@@ -1396,6 +1412,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 if not sym or qty <= 0 or avg <= 0:
                     raise ValueError("Sembol, adet ve maliyet sıfırdan büyük olmalıdır.")
                 item = add_or_update_position(sym, qty, avg, note, owner=sess["username"])
+                _cache_del(("portfolio_summary", sess["username"]))
                 send_json(self, {"item": item}, status=201)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1459,7 +1476,10 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 body = read_json_body(self)
                 cfg = update_paper_config(sess["username"], body)
-                send_json(self, {"config": cfg, "summary": get_paper_summary(sess["username"])})
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
+                summary = get_paper_summary(sess["username"])
+                _cache_set(("paper_summary", sess["username"]), summary, ttl_sec=4.0)
+                send_json(self, {"config": cfg, "summary": summary})
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
@@ -1467,6 +1487,7 @@ class AppHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/paper/run":
             try:
                 res = run_paper_cycle(sess["username"], force=True)
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
                 send_json(self, res)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1487,7 +1508,10 @@ class AppHandler(BaseHTTPRequestHandler):
                     target_tp_price=body.get("target_tp_price"),
                     note=str(body.get("note", "")),
                 )
-                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
+                summary = get_paper_summary(sess["username"])
+                _cache_set(("paper_summary", sess["username"]), summary, ttl_sec=4.0)
+                send_json(self, {"ok": ok, "message": msg, "summary": summary}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
@@ -1500,7 +1524,10 @@ class AppHandler(BaseHTTPRequestHandler):
                 sp = float(body["stop_price"]) if body.get("stop_price") not in (None, "") else None
                 tp = float(body["target_price"]) if body.get("target_price") not in (None, "") else None
                 ok, msg = manual_paper_buy(sess["username"], sym, amt, stop_price=sp, target_price=tp)
-                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
+                summary = get_paper_summary(sess["username"])
+                _cache_set(("paper_summary", sess["username"]), summary, ttl_sec=4.0)
+                send_json(self, {"ok": ok, "message": msg, "summary": summary}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
@@ -1511,7 +1538,10 @@ class AppHandler(BaseHTTPRequestHandler):
                 sym = str(body.get("symbol", "")).strip().upper()
                 pct = float(body.get("sell_pct", 100.0) or 100.0)
                 ok, msg = manual_paper_sell(sess["username"], sym, sell_pct=pct)
-                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
+                summary = get_paper_summary(sess["username"])
+                _cache_set(("paper_summary", sess["username"]), summary, ttl_sec=4.0)
+                send_json(self, {"ok": ok, "message": msg, "summary": summary}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return
@@ -1520,6 +1550,7 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 body = read_json_body(self)
                 cap = float(body.get("initial_cash", 100000))
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
                 send_json(self, reset_paper_account(sess["username"], cap))
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1551,6 +1582,7 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 pid = int(parsed.path[len("/api/portfolio/"):])
                 ok = delete_position(pid, owner=sess["username"])
+                _cache_del(("portfolio_summary", sess["username"]))
                 send_json(self, {"ok": ok})
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
@@ -1560,7 +1592,10 @@ class AppHandler(BaseHTTPRequestHandler):
             try:
                 oid = int(parsed.path[len("/api/paper/orders/"):])
                 ok, msg = cancel_paper_order(sess["username"], oid)
-                send_json(self, {"ok": ok, "message": msg, "summary": get_paper_summary(sess["username"])}, status=200 if ok else 400)
+                _cache_del(("paper_summary", sess["username"]), ("paper_leaderboard",))
+                summary = get_paper_summary(sess["username"])
+                _cache_set(("paper_summary", sess["username"]), summary, ttl_sec=4.0)
+                send_json(self, {"ok": ok, "message": msg, "summary": summary}, status=200 if ok else 400)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
             return

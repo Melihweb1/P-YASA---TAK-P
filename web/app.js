@@ -306,7 +306,12 @@
     if (v === "foreign") fetchForeign();
     else if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
     else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
-    else if (v === "portfolio") { fetchPaperTrading(); fetchPortfolio(); fetchLeaderboard(); }
+    else if (v === "portfolio") {
+      if (state.paperSummary) renderPaperTrading(state.paperSummary, true);
+      fetchPaperTrading(!state.paperSummary);
+      fetchPortfolio();
+      fetchLeaderboard();
+    }
     else if (v === "alarms") { fetchAlarms(); fetchSecurityInfo(); }
     else if (v === "users") { fetchAdminUsers(); }
     else if (v === "news") fetchNews();
@@ -2186,12 +2191,12 @@
       if (el.countdownText) el.countdownText.textContent = fmtCountdown(state.nextFullInSec);
     }, 1000);
 
-    // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 4 saniyede canlı güncelle
+    // Sanal cüzdan sekmesi açıkken coin fiyatlarını data_version'dan bağımsız her 6 saniyede canlı güncelle
     clearInterval(state.paperLiveTimer);
     state.paperLiveTimer = setInterval(() => {
       if (document.hidden || isUserInteracting()) return;
       if (state.view === "portfolio") fetchPaperTrading(false);
-    }, 4000);
+    }, 6000);
 
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
@@ -3183,6 +3188,13 @@
       }
     }, 15000);
     startLiveLoops();
+    // İlk Portföy tıklamasının anında açılması için arka planda sessizce ön-yükle
+    setTimeout(() => {
+      if (!document.hidden && !state.paperSummary) {
+        fetchPaperTrading(true);
+        fetchLeaderboard();
+      }
+    }, 1200);
   }
   init().catch((err) => showToast(`Başlatma hatası: ${err.message}`));
 })();
