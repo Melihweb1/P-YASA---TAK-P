@@ -1704,12 +1704,17 @@
 
     const kpiEl = document.getElementById("paperKpis");
     if (kpiEl) {
+      const totEq = Math.max(0.01, Number(k.total_equity || 0));
+      const cashPct = (Number(k.cash || 0) / totEq) * 100;
+      const inTradePct = (Number(k.positions_value || 0) / totEq) * 100;
+      const openCnt = (d.positions || []).length;
       kpiEl.innerHTML = [
-        ["Toplam Sanal Portföy", fmtTry(k.total_equity), `Başlangıç: ${fmtTry(k.initial_cash)}`, ""],
-        ["Nakit / Açık Pozisyon", fmtTry(k.cash), `Pozisyon: ${fmtTry(k.positions_value)}`, ""],
-        ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)}`, fmtPct(k.net_pnl_pct), chgCls(k.net_pnl)],
-        ["Kazanma Oranı", `%${k.win_rate_pct}`, `${k.win_trades}/${k.closed_trades} işlem · Kom.: ${fmtTry(k.total_fees)}`, ""],
-      ].map(([lbl, val, sub, cls]) => `<div class="kpi-card"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
+        ["Toplam Sanal Portföy", fmtTry(k.total_equity), `Başlangıç: ${fmtTry(k.initial_cash)}`, "", "kpi-hero-total"],
+        ["Boştaki Para (Nakit)", fmtTry(k.cash), `%${cashPct.toFixed(1)} boşta · alıma hazır`, "", "kpi-cash-idle"],
+        ["İşlemdeki Para", fmtTry(k.positions_value), `%${inTradePct.toFixed(1)} işlemde · ${openCnt} açık coin`, "", "kpi-in-trade"],
+        ["Net K / Z", `${k.net_pnl >= 0 ? "+" : ""}${fmtTry(k.net_pnl)}`, fmtPct(k.net_pnl_pct), chgCls(k.net_pnl), ""],
+        ["Kazanma Oranı", `%${k.win_rate_pct}`, `${k.win_trades}/${k.closed_trades} işlem · Kom.: ${fmtTry(k.total_fees)}`, "", ""],
+      ].map(([lbl, val, sub, cls, extra]) => `<div class="kpi-card ${extra}"><span>${lbl}</span><strong class="mono ${cls}">${val}</strong><em>${sub}</em></div>`).join("");
     }
 
     // Bakiye Eğrisi (SVG) ve Performans Karnesi

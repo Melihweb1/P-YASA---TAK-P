@@ -2044,3 +2044,27 @@ body {
 .health-pill:hover { border-color: #f0b90b !important; color: #fcd535 !important; }
 .ghost-btn:hover { border-color: #f0b90b !important; color: #fcd535 !important; }
 .toast { border-color: #f0b90b !important; }
+
+/* Sanal Hesap 5'li Net Para Dağılım Kartları */
+#paperKpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+#paperKpis .kpi-hero-total {
+  border-color: rgba(240, 185, 11, 0.38) !important;
+  border-left: 3px solid #f0b90b !important;
+}
+#paperKpis .kpi-cash-idle {
+  border-left: 3px solid #0ecb81 !important;
+}
+#paperKpis .kpi-in-trade {
+  border-left: 3px solid #fcd535 !important;
+}
+@media (max-width: 980px) {
+  #paperKpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  #paperKpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #paperKpis .kpi-hero-total { grid-column: 1 / -1; }
+}
