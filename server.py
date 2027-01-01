@@ -739,6 +739,9 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/data-health":
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Yalnızca yönetici erişebilir."}, status=403)
+                return
             cached = _cache_get(("data_health",))
             if cached is not None:
                 send_json(self, cached)

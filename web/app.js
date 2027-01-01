@@ -380,6 +380,8 @@
     if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
     const mnavUsersTab = document.getElementById("mnavUsersTab");
     if (mnavUsersTab) mnavUsersTab.classList.toggle("hidden", !isAdm);
+    const dhPill = document.getElementById("dataHealthBtn");
+    if (dhPill) dhPill.classList.toggle("hidden", !isAdm);
     const ac = d.active_alarm_count || 0;
     el.navAlarmBadge.textContent = ac;
     el.navAlarmBadge.classList.toggle("hidden", ac === 0);
@@ -910,6 +912,8 @@
     if (navUsersTab) navUsersTab.classList.toggle("hidden", !isAdm);
     const mnavUsersTab = document.getElementById("mnavUsersTab");
     if (mnavUsersTab) mnavUsersTab.classList.toggle("hidden", !isAdm);
+    const dhPill = document.getElementById("dataHealthBtn");
+    if (dhPill) dhPill.classList.toggle("hidden", !isAdm);
     if (el.adminSettingsCard) el.adminSettingsCard.classList.toggle("hidden", !isAdm);
     if (el.auditLogCard) el.auditLogCard.classList.toggle("hidden", !isAdm);
     if (isAdm) fetchAdminUsers();
@@ -2798,6 +2802,7 @@
   const dhBtn = document.getElementById("dataHealthBtn");
   const dhModal = document.getElementById("dataHealthModal");
   async function fetchDataHealth(openModal = false) {
+    if (!state.isAdmin) return;
     try {
       const res = await fetch("/api/data-health", { cache: "no-store" });
       if (!res.ok) return;
@@ -2890,9 +2895,9 @@
     state.lastBgMetaAt = Date.now();
     state.lastBgStripAt = Date.now();
     await fetchAssets(true);
-    fetchDataHealth(false);
+    if (state.isAdmin) fetchDataHealth(false);
     setInterval(() => {
-      if (!document.hidden) fetchDataHealth(false);
+      if (!document.hidden && state.isAdmin) fetchDataHealth(false);
     }, 60000);
     setInterval(() => {
       if (!document.hidden && state.view === "users" && state.isAdmin) {
