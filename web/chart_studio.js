@@ -22,7 +22,7 @@
     allAssets: [],
     category: "all",
     symbol: "BTC",
-    range: "3mo",
+    range: "1y",
     chartType: "candle",
     subPanel: "macd",
     tool: "cursor",
@@ -380,7 +380,7 @@
       st.analysis = data.analysis || null;
       st.cachedInd = st.candles.length ? computeIndicators(st.candles) : null;
       const n = st.candles.length;
-      const initialBars = st.range === "1mo" ? n : Math.min(n, 48);
+      const initialBars = Math.min(n, 48);
       st.viewStart = Math.max(0, n - initialBars);
       st.viewEnd = Math.max(0, n - 1);
 
@@ -1129,48 +1129,80 @@
       draw();
     }, { passive: false });
 
-    // Sol tık basılı tutarak TradingView gibi sağa/sola kaydırma (Pan)
+    // Sol tık basılı tutarak veya dokunarak TradingView gibi sağa/sola akıcı kaydırma (Pan)
     e.canvas.style.cursor = st.tool === "cursor" ? "grab" : "crosshair";
-    e.canvas.addEventListener("mousedown", (evt) => {
-      if (evt.button !== 0) return;
-      if (st.tool === "cursor") {
-        evt.preventDefault();
-        st.isPanning = true;
-        st.panStartX = evt.clientX;
-        st.panOrigStart = st.viewStart;
-        st.panOrigEnd = st.viewEnd;
-        e.canvas.style.cursor = "grabbing";
-        document.body.style.userSelect = "none";
+    e.canvas.style.touchAction = "none";
+    const startPan = (clientX, pointerId = null) => {
+      if (st.tool !== "cursor" || !st.candles.length) return;
+      st.isPanning = true;
+      st.panStartX = clientX;
+      st.panOrigStart = st.viewStart;
+      st.panOrigEnd = st.viewEnd;
+      e.canvas.style.cursor = "grabbing";
+      document.body.style.userSelect = "none";
+      if (pointerId !== null && e.canvas.setPointerCapture) {
+        try { e.canvas.setPointerCapture(pointerId); } catch {}
       }
-    });
-    window.addEventListener("mouseup", () => {
+    };
+    const movePan = (clientX) => {
+      if (!st.isPanning || !st.bounds || !st.candles.length) return;
+      const n = st.candles.length;
+      const span = Math.max(1, st.panOrigEnd - st.panOrigStart);
+      if (n <= span + 1) return;
+      const dx = clientX - st.panStartX;
+      const pxPerBar = Math.max(1, st.bounds.plotW / span);
+      const shift = -Math.round(dx / pxPerBar);
+      let ns = st.panOrigStart + shift;
+      let ne = ns + span;
+      if (ns < 0) { ns = 0; ne = span; }
+      if (ne > n - 1) { ne = n - 1; ns = Math.max(0, n - 1 - span); }
+      if (ns !== st.viewStart || ne !== st.viewEnd) {
+        st.viewStart = ns;
+        st.viewEnd = ne;
+        draw();
+      }
+    };
+    const endPan = () => {
       if (st.isPanning) {
         st.isPanning = false;
         document.body.style.userSelect = "";
-        if (st.tool === "cursor") els().canvas.style.cursor = "grab";
+        if (st.tool === "cursor") e.canvas.style.cursor = "grab";
       }
-    });
-    window.addEventListener("mousemove", (evt) => {
-      if (!st.isPanning || !st.bounds || !st.candles.length) return;
-      const dx = evt.clientX - st.panStartX;
-      const span = st.panOrigEnd - st.panOrigStart;
-      if (span >= st.candles.length - 1) return;
-      const shift = -Math.round((dx / st.bounds.plotW) * Math.max(1, span));
-      let ns = st.panOrigStart + shift, ne = ns + span;
-      const n = st.candles.length;
-      if (ns < 0) { ns = 0; ne = span; }
-      if (ne > n - 1) { ne = n - 1; ns = Math.max(0, n - 1 - span); }
-      st.viewStart = ns; st.viewEnd = ne;
-      draw();
-    });
+    };
+
+    if (window.PointerEvent) {
+      e.canvas.addEventListener("pointerdown", (evt) => {
+        if (evt.button !== 0 && evt.pointerType === "mouse") return;
+        const r = e.canvas.getBoundingClientRect();
+        st.hoverX = evt.clientX - r.left;
+        st.hoverY = evt.clientY - r.top;
+        if (st.tool === "cursor") {
+          evt.preventDefault();
+          startPan(evt.clientX, evt.pointerId);
+        }
+      });
+      window.addEventListener("pointermove", (evt) => {
+        if (st.isPanning) {
+          movePan(evt.clientX);
+        }
+      });
+      window.addEventListener("pointerup", endPan);
+      window.addEventListener("pointercancel", endPan);
+    } else {
+      e.canvas.addEventListener("mousedown", (evt) => {
+        if (evt.button !== 0) return;
+        evt.preventDefault();
+        startPan(evt.clientX);
+      });
+      window.addEventListener("mousemove", (evt) => movePan(evt.clientX));
+      window.addEventListener("mouseup", endPan);
+    }
     e.canvas.addEventListener("mousemove", (evt) => {
-      if (!st.bounds || !st.candles.length) return;
+      if (!st.bounds || !st.candles.length || st.isPanning) return;
       const r = e.canvas.getBoundingClientRect();
       st.hoverX = evt.clientX - r.left; st.hoverY = evt.clientY - r.top;
-      if (!st.isPanning) {
-        showLegendAt(st.bounds.idxAtX(st.hoverX));
-        draw();
-      }
+      showLegendAt(st.bounds.idxAtX(st.hoverX));
+      draw();
     });
     e.canvas.addEventListener("mouseleave", () => { st.hoverX = -1; st.hoverY = -1; draw(); });
     e.canvas.addEventListener("dblclick", resetView);
@@ -1180,7 +1212,8 @@
       handleDrawClick(evt.clientX - r.left, evt.clientY - r.top);
     });
 
-    // Mobil dokunmatik destek
+    // Dokunmatik pan PointerEvent ile zaten aktif; yoksa fallback olarak koru
+    if (!window.PointerEvent) {
     e.canvas.addEventListener("touchstart", (evt) => {
       if (!st.bounds || !evt.touches[0]) return;
       const r = e.canvas.getBoundingClientRect();
@@ -1212,6 +1245,7 @@
       draw();
     }, { passive: true });
     e.canvas.addEventListener("touchend", () => { st.isPanning = false; }, { passive: true });
+    }
 
     window.addEventListener("resize", () => {
       const p = document.getElementById("view-studio");
