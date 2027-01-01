@@ -549,27 +549,40 @@ html, body {
 .count-badge { font-size: 10px; font-weight: 700; opacity: 0.78; font-variant-numeric: tabular-nums; }
 
 .search-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.search-row-hero { margin-bottom: 10px; }
 .search-box {
-  flex: 1 1 200px;
+  flex: 1 1 220px;
   min-width: 0;
   max-width: 100%;
+  min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: #0c0f16;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  padding: 5px 10px;
-  transition: border-color 0.14s, box-shadow 0.14s;
+  gap: 9px;
+  background: linear-gradient(180deg, #121826 0%, #0c111c 100%);
+  border: 1.5px solid rgba(59, 130, 246, 0.5);
+  border-radius: 10px;
+  padding: 7px 13px;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(41, 98, 255, 0.08);
+  transition: border-color 0.14s, box-shadow 0.14s, background 0.14s;
 }
-.search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search-icon { color: var(--text-dim); font-size: 15px; user-select: none; flex-shrink: 0; }
-.scope-badge { background: var(--accent-soft); color: #7aa2ff; border-radius: 4px; padding: 2px 7px; font-size: 10.6px; font-weight: 700; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.25px; flex-shrink: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
-.search-box input { flex: 1; min-width: 0; width: 100%; border: none; outline: none; background: transparent; color: #f8fafc; font-size: 13px; font-family: inherit; padding: 3px 2px; }
-.search-box input::placeholder { color: var(--text-dim); }
-.clear-btn { background: transparent; border: none; color: var(--text-muted); cursor: pointer; padding: 2px 6px; border-radius: 4px; flex-shrink: 0; }
+.search-box-hero {
+  min-height: 48px;
+  border-color: rgba(59, 130, 246, 0.65);
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.36), 0 0 16px rgba(41, 98, 255, 0.14);
+}
+.search-box:hover { border-color: #60a5fa; }
+.search-box:focus-within {
+  border-color: #60a5fa;
+  background: linear-gradient(180deg, #151e30 0%, #0e1421 100%);
+  box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.22), 0 6px 22px rgba(0, 0, 0, 0.4);
+}
+.search-icon { color: #60a5fa; font-size: 20px; font-weight: 700; line-height: 1; user-select: none; flex-shrink: 0; }
+.scope-badge { background: rgba(41, 98, 255, 0.2); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.32); border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 700; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.25px; flex-shrink: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+.search-box input { flex: 1; min-width: 0; width: 100%; border: none; outline: none; background: transparent; color: #f8fafc; font-size: 14.5px; font-weight: 500; font-family: inherit; padding: 4px 2px; }
+.search-box input::placeholder { color: #94a3b8; font-weight: 400; }
+.clear-btn { background: rgba(148, 163, 184, 0.12); border: none; color: #cbd5e1; cursor: pointer; padding: 4px 8px; border-radius: 6px; flex-shrink: 0; font-size: 13px; }
 .clear-btn:hover { background: var(--surface-3); color: #fff; }
-.result-meta { font-size: 11.4px; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.result-meta { font-size: 11.8px; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
 
 .seg-chips { display: flex; gap: 3px; flex-wrap: wrap; max-width: 100%; background: #0e1118; border: 1px solid var(--line); border-radius: 7px; padding: 2px; }
 .sig-chip {

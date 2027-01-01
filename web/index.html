@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=43" />
+  <link rel="stylesheet" href="/styles.css?v=44" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -70,19 +70,29 @@
       <div class="movers-bar" id="moversBar"></div>
 
       <div class="controls-card">
-        <div class="filter-bar" id="filterBar"></div>
-        <div class="search-row" id="marketSearchRow">
-          <div class="search-box">
-            <span class="search-icon">⌕</span>
+        <div class="search-row search-row-hero" id="marketSearchRow">
+          <div class="search-box search-box-hero">
+            <span class="search-icon" aria-hidden="true">⌕</span>
             <span class="scope-badge" id="scopeBadge">Tümü</span>
-            <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Tüm piyasalarda ara…" />
+            <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Hisse, coin veya fon ara (örn: THYAO, BTC, MAC, AFT)…" />
             <button class="clear-btn hidden" id="clearSearchBtn" type="button">✕</button>
           </div>
           <span class="result-meta" id="resultCountText">—</span>
         </div>
+        <div class="filter-bar" id="filterBar"></div>
 
         <!-- Fonlar alt filtreleri & canlı kod arama (sadece Fonlar seçiliyse görünür) -->
         <div class="hidden" id="marketFundsControls">
+          <div class="search-row search-row-hero">
+            <div class="search-box search-box-hero">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <span class="scope-badge" id="fundsScopeBadge">Fonlar Tümü</span>
+              <input type="text" id="fundsSearchInput" autocomplete="off" spellcheck="false" placeholder="Fon kodu veya adı ara (örn: MAC, AFT, TCA, PPN)…" />
+              <button class="clear-btn hidden" id="fundsClearBtn" type="button">✕</button>
+            </div>
+            <button type="button" class="btn-solid fund-lookup-btn" id="fundLookupBtn">Kodu Canlı İncele</button>
+            <span class="result-meta" id="fundsCountText">—</span>
+          </div>
           <div class="fund-inline-toolbar">
             <div class="filter-bar" id="fundsCategoryBar">
               <button type="button" class="filter-btn active" data-fundcat="all">Tümü</button>
@@ -97,16 +107,6 @@
               <button type="button" class="ghost-btn" id="openFundCompareBtn">⇄ Karşılaştır <span class="nav-badge hidden" id="fundCompareBadge">0</span></button>
               <button type="button" class="ghost-btn" id="fundsRefreshBtn">Listeyi Güncelle</button>
             </div>
-          </div>
-          <div class="search-row">
-            <div class="search-box">
-              <span class="search-icon">⌕</span>
-              <span class="scope-badge" id="fundsScopeBadge">Fonlar Tümü</span>
-              <input type="text" id="fundsSearchInput" autocomplete="off" spellcheck="false" placeholder="Fon kodu veya adı ara (örn: MAC, AFT, TCA, PPN)…" />
-              <button class="clear-btn hidden" id="fundsClearBtn" type="button">✕</button>
-            </div>
-            <button type="button" class="btn-solid fund-lookup-btn" id="fundLookupBtn">Kodu Canlı İncele</button>
-            <span class="result-meta" id="fundsCountText">—</span>
           </div>
           <p class="fund-inline-meta" id="fundsMetaText">Popüler Türk yatırım fonları, getiriler ve güncel varlık dağılımları · Bilgi amaçlıdır.</p>
         </div>
@@ -1108,7 +1108,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=43"></script>
-  <script src="/app.js?v=43"></script>
+  <script src="/chart_studio.js?v=44"></script>
+  <script src="/app.js?v=44"></script>
 </body>
 </html>
