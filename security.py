@@ -9,7 +9,9 @@ Yüksek güvenlikli kimlik doğrulama ve şifreleme katmanı:
 import base64
 import hashlib
 import hmac
+import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -26,9 +28,45 @@ else:
 DATA_DIR = os.path.join(BASE_DIR, "data")
 KEY_PATH = os.path.join(DATA_DIR, ".master.key")
 SESSION_COOKIE_NAME = "pt_session"
-SESSION_TTL_HOURS = 24
+
+
+def load_env_file(path: str | None = None) -> int:
+    """`.env` dosyasını mevcut ortam değişkenlerini ezmeden yükler."""
+    candidates = [path] if path else [
+        os.path.join(BASE_DIR, ".env"),
+        os.path.join(DATA_DIR, ".env"),
+    ]
+    loaded = 0
+    for p in candidates:
+        if not p or not os.path.isfile(p):
+            continue
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                for raw_line in f:
+                    line = raw_line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip('"').strip("'")
+                    if k and k not in os.environ:
+                        os.environ[k] = v
+                        loaded += 1
+        except Exception:
+            pass
+    return loaded
+
+
+load_env_file()
+
+try:
+    _raw_ttl = int(os.environ.get("SESSION_TTL_HOURS", "24"))
+except ValueError:
+    _raw_ttl = 24
+SESSION_TTL_HOURS = max(1, min(168, _raw_ttl))
 MAX_FAIL_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300  # 5 dakika
+_MASTER_KEY_WARNED = False
 
 _LOCK_TRACKER: dict[str, dict] = {}
 _TRACKER_LOCK = threading.Lock()
@@ -46,6 +84,11 @@ def _get_master_key() -> bytes:
         raw = hashlib.sha256(env_key.encode("utf-8")).digest()
         _MASTER_KEY_CACHE = raw
         return raw
+
+    global _MASTER_KEY_WARNED
+    if not _MASTER_KEY_WARNED and (os.environ.get("RENDER") or os.environ.get("TURSO_DATABASE_URL")):
+        _MASTER_KEY_WARNED = True
+        print("[UYARI] PIYASA_MASTER_KEY ortam değişkeni ayarlı değil; geçici anahtar kullanılıyor.", file=sys.stderr)
 
     os.makedirs(DATA_DIR, exist_ok=True)
     if os.path.isfile(KEY_PATH):
@@ -90,6 +133,45 @@ def decrypt_secret(stored: str) -> str:
         return AESGCM(key).decrypt(nonce, ct, None).decode("utf-8")
     except Exception:
         return ""
+
+
+def encrypt_json(data: object) -> str:
+    """Yapısal hassas verileri (ör. API anahtar çiftleri) AES-256-GCM ile şifreler."""
+    return encrypt_secret(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def decrypt_json(stored: str, default: object = None) -> object:
+    """AES-256-GCM ile şifrelenmiş JSON verisini çözer."""
+    raw = decrypt_secret(stored)
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except Exception:
+        return default
+
+
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SYMBOL_RE = re.compile(r"^[A-Z0-9._/\-]{1,20}$")
+
+
+def sanitize_text(val: object, max_len: int = 200) -> str:
+    """Kontrol karakterlerini temizler ve uzunluğu sınırlar."""
+    s = _CTRL_CHARS_RE.sub("", str(val or "")).strip()
+    return s[:max_len]
+
+
+def sanitize_search_query(val: object, max_len: int = 80) -> str:
+    """Arama çubuğu girdisini güvenli şekilde temizler."""
+    return " ".join(sanitize_text(val, max_len=max_len).split())
+
+
+def validate_symbol(val: object) -> str:
+    """Hisse/coin/fon sembolünü doğrular; path traversal (..) ve geçersiz karakterleri reddeder."""
+    s = sanitize_text(val, max_len=24).upper()
+    if ".." in s or s.startswith("/") or s.endswith("/") or s.count("/") > 1:
+        return ""
+    return s if _SYMBOL_RE.fullmatch(s) else ""
 
 
 def mask_secret(val: str) -> str:

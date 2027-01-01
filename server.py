@@ -102,7 +102,10 @@ from security import (
     new_session_token,
     record_login_failure,
     record_login_success,
+    sanitize_search_query,
+    sanitize_text,
     validate_password_strength,
+    validate_symbol,
     verify_password,
     verify_totp_code,
 )
@@ -474,27 +477,65 @@ def apply_security_headers(handler: BaseHTTPRequestHandler) -> None:
     )
 
 
-_REG_RATE_LOCK = threading.Lock()
-_REG_ATTEMPTS: dict[str, list[float]] = {}
+import ipaddress as _ipaddress
+
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[tuple[str, str], list[float]] = {}
 _RESERVED_USERNAMES = {
     "admin", "administrator", "root", "system", "support", "destek",
     "mod", "moderator", "owner", "kurucu", "api", "null", "undefined",
 }
+_HEAVY_API_PATHS = {
+    "/api/analysis/run",
+    "/api/analysis/backtest",
+    "/api/backtest",
+    "/api/coin-signals/run",
+    "/api/crosscheck/run",
+    "/api/funds/refresh",
+    "/api/paper/run",
+}
+_ALLOWED_ORIGINS_ENV = {
+    o.strip().rstrip("/").lower()
+    for o in os.environ.get("ALLOWED_ORIGINS", "").split(",")
+    if o.strip()
+}
+
+
+def _check_rate_limit(bucket: str, ip: str, limit: int, window_sec: int) -> tuple[bool, int]:
+    """Thread-safe kayan pencere (sliding-window) rate limiter -> (izin_var_mi, retry_after_sn)."""
+    now = time.time()
+    key = (bucket, ip or "unknown")
+    with _RATE_LOCK:
+        hits = [t for t in _RATE_BUCKETS.get(key, []) if now - t < window_sec]
+        if len(hits) >= limit:
+            _RATE_BUCKETS[key] = hits
+            retry_after = max(1, int(window_sec - (now - hits[0])))
+            return False, retry_after
+        hits.append(now)
+        _RATE_BUCKETS[key] = hits
+        if len(_RATE_BUCKETS) > 4096:
+            _RATE_BUCKETS.clear()
+        return True, 0
 
 
 def _check_register_rate(ip: str, limit: int = 5, window_sec: int = 3600) -> bool:
-    """Aynı IP'den saatte en fazla `limit` yeni kayıt izni verir (spam/bot koruması)."""
-    now = time.time()
-    with _REG_RATE_LOCK:
-        hits = [t for t in _REG_ATTEMPTS.get(ip, []) if now - t < window_sec]
-        if len(hits) >= limit:
-            _REG_ATTEMPTS[ip] = hits
-            return False
-        hits.append(now)
-        _REG_ATTEMPTS[ip] = hits
-        if len(_REG_ATTEMPTS) > 1024:
-            _REG_ATTEMPTS.clear()
+    ok, _ = _check_rate_limit("auth_register", ip, limit, window_sec)
+    return ok
+
+
+def _is_origin_allowed(origin: str, host: str) -> bool:
+    """Yalnızca aynı origin, localhost veya ALLOWED_ORIGINS ortam değişkenindeki originlere izin verir."""
+    if not origin:
         return True
+    norm = origin.strip().rstrip("/").lower()
+    parsed_o = urllib.parse.urlparse(norm)
+    if parsed_o.netloc and host and parsed_o.netloc.lower() == host.lower():
+        return True
+    if _ALLOWED_ORIGINS_ENV and norm in _ALLOWED_ORIGINS_ENV:
+        return True
+    if parsed_o.hostname in ("localhost", "127.0.0.1"):
+        return True
+    return False
 
 
 _CACHE_LOCK = threading.Lock()
@@ -671,11 +712,18 @@ class AppHandler(BaseHTTPRequestHandler):
 
     def _client_ip(self) -> str:
         # Render/proxy arkasında sahte X-Forwarded-For başlığıyla kilit aşmayı önle:
-        # önce X-Real-IP, yoksa X-Forwarded-For'un en sağdaki (proxy tarafından eklenen) IP'si
+        # önce X-Real-IP, yoksa X-Forwarded-For içinde sağdan sola ilk genel (non-private) IP
         real_ip = self.headers.get("X-Real-IP", "").strip()
         if real_ip:
             return real_ip
         parts = [p.strip() for p in self.headers.get("X-Forwarded-For", "").split(",") if p.strip()]
+        for cand in reversed(parts):
+            try:
+                ip_obj = _ipaddress.ip_address(cand)
+                if not (ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_reserved):
+                    return cand
+            except ValueError:
+                continue
         if parts:
             return parts[-1]
         return self.client_address[0] if self.client_address else "unknown"
@@ -711,13 +759,38 @@ class AppHandler(BaseHTTPRequestHandler):
         return ("Set-Cookie", val)
 
     def _check_csrf(self) -> bool:
-        origin = self.headers.get("Origin")
+        origin = self.headers.get("Origin", "")
         host = self.headers.get("Host", "")
-        if origin and host:
-            parsed_o = urllib.parse.urlparse(origin)
-            if parsed_o.netloc and parsed_o.netloc != host:
-                return False
+        return _is_origin_allowed(origin, host)
+
+    def _apply_cors_if_allowed(self) -> bool:
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        if not origin:
+            return True
+        if not _is_origin_allowed(origin, host):
+            return False
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Vary", "Origin")
         return True
+
+    def do_OPTIONS(self) -> None:
+        origin = self.headers.get("Origin", "")
+        host = self.headers.get("Host", "")
+        if origin and not _is_origin_allowed(origin, host):
+            send_json(self, {"error": "CORS origin izinli değil"}, status=403)
+            return
+        self.send_response(204)
+        if origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Max-Age", "600")
+            self.send_header("Vary", "Origin")
+        apply_security_headers(self)
+        self.end_headers()
 
     def _require_auth(self) -> dict | None:
         sess = self._get_current_session()
@@ -775,7 +848,20 @@ class AppHandler(BaseHTTPRequestHandler):
             serve_static(self, path, has_version=has_ver)
             return
 
-        # Tüm diğer /api/* uç noktaları KİMLİK DOĞRULAMALI
+        # Tüm diğer /api/* uç noktaları KİMLİK DOĞRULAMALI + rate limited
+        ip = self._client_ip()
+        rl_bucket = "heavy_api" if path in _HEAVY_API_PATHS else "general_api"
+        rl_limit = 12 if rl_bucket == "heavy_api" else 180
+        ok_rl, retry_after = _check_rate_limit(rl_bucket, ip, limit=rl_limit, window_sec=60)
+        if not ok_rl:
+            send_json(
+                self,
+                {"error": "Çok fazla istek gönderildi. Lütfen kısa süre bekleyin."},
+                status=429,
+                extra_headers=[("Retry-After", str(retry_after))],
+            )
+            return
+
         sess = self._require_auth()
         if not sess:
             return
@@ -951,10 +1037,10 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/assets":
-            category = qs.get("category", ["all"])[0]
-            search = qs.get("q", [""])[0]
-            sort_by = qs.get("sort", ["default"])[0]
-            sort_dir = qs.get("dir", ["asc"])[0]
+            category = sanitize_text(qs.get("category", ["all"])[0], 32)
+            search = sanitize_search_query(qs.get("q", [""])[0], 80)
+            sort_by = sanitize_text(qs.get("sort", ["default"])[0], 24)
+            sort_dir = sanitize_text(qs.get("dir", ["asc"])[0], 8)
             with STATE_LOCK:
                 ver = REFRESH_STATE["data_version"]
             ckey = ("assets", ver, category, search, sort_by, sort_dir)
@@ -967,11 +1053,11 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/analysis":
-            category = qs.get("category", ["all"])[0]
-            search = qs.get("q", [""])[0]
-            signal_f = qs.get("signal", ["all"])[0]
-            sort_by = qs.get("sort", ["score"])[0]
-            sort_dir = qs.get("dir", ["desc"])[0]
+            category = sanitize_text(qs.get("category", ["all"])[0], 32)
+            search = sanitize_search_query(qs.get("q", [""])[0], 80)
+            signal_f = sanitize_text(qs.get("signal", ["all"])[0], 24)
+            sort_by = sanitize_text(qs.get("sort", ["score"])[0], 24)
+            sort_dir = sanitize_text(qs.get("dir", ["desc"])[0], 8)
             with STATE_LOCK:
                 a_ver = REFRESH_STATE["analysis_version"]
                 a_run = REFRESH_STATE["analysis_running"]
@@ -996,7 +1082,10 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/api/analysis/"):
-            symbol = urllib.parse.unquote(path[len("/api/analysis/"):])
+            symbol = validate_symbol(urllib.parse.unquote(path[len("/api/analysis/"):]))
+            if not symbol:
+                send_json(self, {"error": "Geçersiz sembol"}, status=400)
+                return
             detail = get_asset_analysis(symbol)
             if not detail:
                 send_json(self, {"error": "Analiz bulunamadı"}, status=404)
@@ -1005,8 +1094,11 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path.startswith("/api/chart/"):
-            symbol = urllib.parse.unquote(path[len("/api/chart/"):])
-            rng = qs.get("range", ["3mo"])[0]
+            symbol = validate_symbol(urllib.parse.unquote(path[len("/api/chart/"):]))
+            if not symbol:
+                send_json(self, {"error": "Geçersiz sembol"}, status=400)
+                return
+            rng = sanitize_text(qs.get("range", ["3mo"])[0], 10)
             candles = fetch_chart_candles(symbol, range_str=rng)
             analysis = get_asset_analysis(symbol)
             history_info = get_asset_history(symbol)
@@ -1043,10 +1135,10 @@ class AppHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/funds":
-            category = qs.get("category", ["all"])[0]
-            search = qs.get("q", [""])[0]
-            sort_by = qs.get("sort", ["investor_count"])[0]
-            sort_dir = qs.get("dir", ["desc"])[0]
+            category = sanitize_text(qs.get("category", ["all"])[0], 32)
+            search = sanitize_search_query(qs.get("q", [""])[0], 80)
+            sort_by = sanitize_text(qs.get("sort", ["investor_count"])[0], 24)
+            sort_dir = sanitize_text(qs.get("dir", ["desc"])[0], 8)
             with STATE_LOCK:
                 f_running = REFRESH_STATE["funds_running"]
                 f_ver = REFRESH_STATE["funds_version"]
@@ -1179,6 +1271,22 @@ class AppHandler(BaseHTTPRequestHandler):
 
         parsed = urllib.parse.urlparse(self.path)
         ip = self._client_ip()
+        # Genel / ağır POST rate limitleri (kayıt/giriş kendi sıkı limitlerine ek olarak)
+        if parsed.path in _HEAVY_API_PATHS:
+            ok_rl, retry_after = _check_rate_limit("heavy_api", ip, limit=12, window_sec=60)
+            if not ok_rl:
+                send_json(self, {"error": "Analiz/işlem sınırı aşıldı. Kısa süre sonra tekrar deneyin."}, status=429, extra_headers=[("Retry-After", str(retry_after))])
+                return
+        elif parsed.path in ("/api/auth/login", "/api/auth/setup"):
+            ok_rl, retry_after = _check_rate_limit("auth_login", ip, limit=15, window_sec=60)
+            if not ok_rl:
+                send_json(self, {"error": "Çok fazla giriş isteği. Bir dakika bekleyip tekrar deneyin."}, status=429, extra_headers=[("Retry-After", str(retry_after))])
+                return
+        elif parsed.path.startswith("/api/") and parsed.path != "/api/auth/register":
+            ok_rl, retry_after = _check_rate_limit("general_api", ip, limit=180, window_sec=60)
+            if not ok_rl:
+                send_json(self, {"error": "Çok fazla istek gönderildi. Kısa süre bekleyin."}, status=429, extra_headers=[("Retry-After", str(retry_after))])
+                return
 
         # İlk kurulum (yalnızca henüz kullanıcı yoksa!)
         if parsed.path == "/api/auth/setup":
