@@ -1545,12 +1545,13 @@
       populateSymbols();
       await loadChart(st.symbol, st.range);
     },
-    async openSymbol(symbol, allAssets) {
+    async openSymbol(symbol, allAssets, opts = {}) {
       if (allAssets && allAssets.length) st.allAssets = allAssets;
       if (!st.initialized) { st.initialized = true; bindEvents(); }
       st.category = "all"; els().catSel.value = "all"; st.symbol = symbol;
       populateSymbols();
       await loadChart(symbol, st.range);
+      if (opts && opts.autoAi) runAiChartAnalysis();
     },
   };
 })();

@@ -298,7 +298,7 @@
     if (el.btSymbolSelect && el.btSymbolSelect.innerHTML !== opts) { el.btSymbolSelect.innerHTML = opts; el.btSymbolSelect.value = "BTC"; }
   }
 
-  function switchView(v, symForStudio = null) {
+  function switchView(v, symForStudio = null, autoAi = false) {
     state.view = v;
     el.navTabs.forEach((b) => b.classList.toggle("active", b.dataset.view === v));
     ["markets", "analysis", "studio", "portfolio", "alarms", "users", "news", "edu"].forEach((name) => {
@@ -306,7 +306,7 @@
       if (pane) pane.classList.toggle("hidden", name !== v);
     });
     if (v === "analysis") { fetchAnalysis(); fetchCoinSignals(); }
-    else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets) : window.ChartStudio.init(state.allAssets);
+    else if (v === "studio") symForStudio ? window.ChartStudio.openSymbol(symForStudio, state.allAssets, { autoAi }) : window.ChartStudio.init(state.allAssets);
     else if (v === "portfolio") {
       if (state.paperSummary) renderPaperTrading(state.paperSummary, true);
       fetchPaperTrading(!state.paperSummary);
@@ -434,7 +434,10 @@
       const valid = state.allAssets.filter((x) => x.change_pct !== null && !Number.isNaN(Number(x.change_pct)));
       const gainers = [...valid].sort((a, b) => b.change_pct - a.change_pct).slice(0, 3);
       const losers = [...valid].sort((a, b) => a.change_pct - b.change_pct).slice(0, 3);
-      const pill = (x, isUp) => `<button type="button" class="mover-pill" data-mv="${esc(x.symbol)}"><b>${esc(x.symbol)}</b><span class="${isUp ? "up-t" : "dn-t"}">${fmtPct(x.change_pct)}</span></button>`;
+      const pill = (x, isUp) => {
+        const lbl = displayShortSymbol(x);
+        return `<button type="button" class="mover-pill" data-mv="${esc(x.symbol)}" title="${esc(x.name || x.symbol)} (${esc(x.symbol)})"><b>${esc(lbl)}</b><span class="${isUp ? "up-t" : "dn-t"}">${fmtPct(x.change_pct)}</span></button>`;
+      };
       el.moversBar.innerHTML = `
         <div class="movers-group"><span class="movers-label">▲ Yükselen</span>${gainers.map((x) => pill(x, true)).join("")}</div>
         <div class="movers-group"><span class="movers-label">▼ Düşen</span>${losers.map((x) => pill(x, false)).join("")}</div>`;
@@ -559,8 +562,8 @@
     const html = Array.from(groups.entries()).map(([cat, list]) => {
       const sorted = [...list].sort((a, b) => Number(b.change_pct || -999) - Number(a.change_pct || -999));
       const tiles = sorted.map((it) => `
-        <button type="button" class="hm-tile" style="background:${heatBg(it.change_pct)}" data-hm-sym="${esc(it.symbol)}" title="${esc(it.name)} · ${fmtPrice(it.price, it.currency)}">
-          <b>${esc(it.symbol)}</b>
+        <button type="button" class="hm-tile" style="background:${heatBg(it.change_pct)}" data-hm-sym="${esc(it.symbol)}" title="${esc(it.name)} (${esc(it.symbol)}) · ${fmtPrice(it.price, it.currency)}">
+          <b>${esc(displayShortSymbol(it))}</b>
           <span>${fmtPct(it.change_pct)}</span>
           <small>${esc(it.name)}</small>
         </button>`).join("");
@@ -645,7 +648,38 @@
     el.analysisClearBtn.classList.toggle("hidden", !state.aQuery);
   }
 
+  const NUMERIC_SYMBOL_LABELS = { "005930": "SAMSUNG" };
+  function displayShortSymbol(it) {
+    if (!it) return "";
+    const sym = String(it.symbol || "").trim();
+    if (NUMERIC_SYMBOL_LABELS[sym]) return NUMERIC_SYMBOL_LABELS[sym];
+    if (/^\d+$/.test(sym) && it.name) {
+      const first = String(it.name).replace(/\(.*?\)/g, "").trim().split(/\s+/)[0];
+      if (first) return first.slice(0, 10).toUpperCase();
+    }
+    return sym;
+  }
+
+  function fmtCompactVol(v) {
+    const n = Number(v);
+    if (v === null || v === undefined || Number.isNaN(n) || n <= 0) return null;
+    if (n >= 1e9) return `${(n / 1e9).toLocaleString("tr-TR", { maximumFractionDigits: 2 })} Mr`;
+    if (n >= 1e6) return `${(n / 1e6).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} Mn`;
+    if (n >= 1e3) return `${(n / 1e3).toLocaleString("tr-TR", { maximumFractionDigits: 0 })} B`;
+    return n.toLocaleString("tr-TR", { maximumFractionDigits: 0 });
+  }
+
   function renderAssetRows(tbody, items, emptyText) {
+    const isBistMode = state.category === "bist30" || state.category === "bist100";
+    const tryHead = document.getElementById("marketTryColHead");
+    if (tryHead) {
+      if (isBistMode) {
+        const hasAnyVol = items.some((x) => Number(x.volume) > 0);
+        tryHead.textContent = hasAnyVol ? "Hacim" : "Gün İçi Aralık";
+      } else {
+        tryHead.textContent = "TL Karşılığı";
+      }
+    }
     if (!items.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="table-message"><div class="empty-state"><div class="empty-title">${esc(emptyText)}</div><div class="empty-desc">Arama yalnızca seçili kategori içinde yapılır.</div></div></td></tr>`;
       return;
@@ -656,22 +690,30 @@
       let flash = "";
       if (prev !== undefined && it.price !== null) flash = it.price > prev + 1e-9 ? "flash-up" : it.price < prev - 1e-9 ? "flash-down" : "";
       if (it.price !== null) state.lastPrices.set(it.symbol, it.price);
-      const tryCell = it.currency === "TRY" ? `${fmtNum(it.price, "TRY")} ₺` : it.price_try != null ? `${fmtNum(it.price_try, "TRY")} ₺` : "—";
       const rng = it.day_low != null && it.day_high != null ? `${fmtNum(it.day_low, it.currency)} – ${fmtNum(it.day_high, it.currency)}` : "—";
+      let secondColCell;
+      if (isBistMode) {
+        const volStr = fmtCompactVol(it.volume);
+        secondColCell = volStr ? `${volStr} lot` : rng;
+      } else {
+        secondColCell = it.currency === "TRY" ? `${fmtNum(it.price, "TRY")} ₺` : it.price_try != null ? `${fmtNum(it.price_try, "TRY")} ₺` : "—";
+      }
       const regionTag = (it.categories || []).includes("yb_avrupa") ? "Avrupa" : (it.categories || []).includes("yb_asya") ? "Asya" : (it.categories || []).includes("yb_abd") ? "ABD" : (CAT_LABELS[it.primary_category] || it.primary_category);
+      const dispSym = displayShortSymbol(it);
       return `
         <tr data-symbol="${esc(it.symbol)}" class="${flash}">
           <td class="col-fav"><button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav="${esc(it.symbol)}">${isFav ? "★" : "☆"}</button></td>
-          <td><div class="asset-cell"><div class="asset-top"><span class="asset-symbol">${esc(it.symbol)}</span><span class="cat-dot">${esc(regionTag)}</span></div><span class="asset-name">${esc(it.name)}</span></div></td>
+          <td><div class="asset-cell"><div class="asset-top"><span class="asset-symbol" title="${esc(it.symbol)}">${esc(dispSym)}</span><span class="cat-dot">${esc(regionTag)}</span></div><span class="asset-name">${esc(it.name)}</span></div></td>
           <td class="num"><span class="price-main">${fmtNum(it.price, it.currency)}</span><span class="price-curr">${esc(currSym(it.currency))}</span></td>
-          <td class="num hide-sm" style="color:var(--text-muted)">${tryCell}</td>
+          <td class="num hide-sm" style="color:var(--text-muted)">${secondColCell}</td>
           <td class="num"><span class="change-pill ${chgCls(it.change_pct)}">${fmtPct(it.change_pct)}</span></td>
           <td class="num range-cell hide-md">${rng}</td>
           <td class="col-spark hide-md">${sparkSvg(it.sparkline, it.change_pct)}</td>
-          <td class="col-action"><button type="button" class="mini-chart-btn">Grafik →</button></td>
+          <td class="col-action"><div class="row-actions-group"><button type="button" class="mini-ai-btn" data-ai-sym="${esc(it.symbol)}" title="${esc(dispSym)} için AI Teknik Analizi çalıştır">✦ AI</button><button type="button" class="mini-chart-btn">Grafik →</button></div></td>
         </tr>`;
     }).join("");
-    tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".fav-btn")) switchView("studio", tr.dataset.symbol); }));
+    tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".fav-btn") && !e.target.closest(".mini-ai-btn")) switchView("studio", tr.dataset.symbol); }));
+    tbody.querySelectorAll(".mini-ai-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); switchView("studio", b.dataset.aiSym, true); }));
     tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const s = b.dataset.fav; state.favorites.has(s) ? state.favorites.delete(s) : state.favorites.add(s); saveFavorites(); renderFilterBars(); fetchAssets(); }));
   }
 
