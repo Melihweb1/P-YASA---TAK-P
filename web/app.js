@@ -333,6 +333,8 @@
     const isFunds = state.category === "funds";
     const isHeat = !isFunds && state.marketMode === "heatmap";
     if (el.marketSearchRow) el.marketSearchRow.classList.toggle("hidden", isFunds);
+    const smartChips = document.getElementById("smartChipsRow");
+    if (smartChips) smartChips.classList.toggle("hidden", isFunds);
     if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isFunds || isHeat);
     if (el.marketHeatmapCard) el.marketHeatmapCard.classList.toggle("hidden", !isHeat);
     if (el.marketFundsControls) el.marketFundsControls.classList.toggle("hidden", !isFunds);
@@ -417,12 +419,35 @@
     state.allAssets = d.items || [];
     populateAssetSelects();
     const map = new Map(state.allAssets.map((x) => [x.symbol, x]));
+    function miniBenchSpark(values, chg) {
+      const sp = Array.isArray(values) ? values.map(Number).filter((v) => Number.isFinite(v)) : [];
+      if (sp.length < 2) return "";
+      const W = 54, H = 20, pad = 2;
+      const mn = Math.min(...sp), mx = Math.max(...sp), span = Math.max(1e-9, mx - mn);
+      const pts = sp.map((v, i) => {
+        const x = pad + (i / (sp.length - 1)) * (W - pad * 2);
+        const y = H - pad - ((v - mn) / span) * (H - pad * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      const col = Number(chg || 0) >= 0 ? "#0ecb81" : "#f6465d";
+      return `<svg class="sum-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+    }
+
     el.summaryStrip.innerHTML = SUMMARY_SYMBOLS.map((s) => map.get(s)).filter(Boolean).map((c) => {
       const dir = c.change_pct > 0.0001 ? "is-up" : c.change_pct < -0.0001 ? "is-down" : "";
       return `
       <button type="button" class="summary-card ${dir}" data-symbol="${esc(c.symbol)}">
-        <div class="sum-top"><span class="sum-label">${esc(c.name)}</span><span class="sum-chg ${chgCls(c.change_pct)}">${fmtPct(c.change_pct)}</span></div>
-        <div class="sum-price">${fmtPrice(c.price, c.currency)}</div>
+        <div class="sum-top">
+          <div class="sum-title-wrap">
+            <span class="sum-sym">${esc(displayShortSymbol(c))}</span>
+            <span class="sum-label">${esc(c.name)}</span>
+          </div>
+          <span class="sum-chg ${chgCls(c.change_pct)}">${fmtPct(c.change_pct)}</span>
+        </div>
+        <div class="sum-bottom">
+          <div class="sum-price">${fmtPrice(c.price, c.currency)}</div>
+          ${miniBenchSpark(c.sparkline, c.change_pct)}
+        </div>
       </button>`;
     }).join("");
     el.summaryStrip.querySelectorAll(".summary-card").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.symbol)));
@@ -439,19 +464,28 @@
       el.tickerTrack.querySelectorAll(".tape-item").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.tape)));
     }
 
-    // Günün En Çok Yükselen / Düşen şeridi
+    // Günün En Çok Yükselen / Düşen kompakt paneli
     if (el.moversBar) {
       const valid = state.allAssets.filter((x) => x.change_pct !== null && !Number.isNaN(Number(x.change_pct)));
       const gainers = [...valid].sort((a, b) => b.change_pct - a.change_pct).slice(0, 3);
       const losers = [...valid].sort((a, b) => a.change_pct - b.change_pct).slice(0, 3);
-      const pill = (x, isUp) => {
+      const moverRow = (x, isUp) => {
         const lbl = displayShortSymbol(x);
-        return `<button type="button" class="mover-pill" data-mv="${esc(x.symbol)}" title="${esc(x.name || x.symbol)} (${esc(x.symbol)})"><b>${esc(lbl)}</b><span class="${isUp ? "up-t" : "dn-t"}">${fmtPct(x.change_pct)}</span></button>`;
+        return `<button type="button" class="mover-pill mkt-mover-item" data-mv="${esc(x.symbol)}" title="${esc(x.name || x.symbol)} · ${fmtPrice(x.price, x.currency)}">
+          <span class="mv-sym">${esc(lbl)}</span>
+          <span class="mv-pct ${isUp ? "up-t" : "dn-t"}">${fmtPct(x.change_pct)}</span>
+        </button>`;
       };
       el.moversBar.innerHTML = `
-        <div class="movers-group"><span class="movers-label">▲ Yükselen</span>${gainers.map((x) => pill(x, true)).join("")}</div>
-        <div class="movers-group"><span class="movers-label">▼ Düşen</span>${losers.map((x) => pill(x, false)).join("")}</div>`;
-      el.moversBar.querySelectorAll(".mover-pill").forEach((b) => b.addEventListener("click", () => switchView("studio", b.dataset.mv)));
+        <div class="movers-group mkt-mover-col">
+          <div class="movers-label up-t">▲ En Çok Yükselen</div>
+          <div class="mkt-mover-list">${gainers.map((x) => moverRow(x, true)).join("")}</div>
+        </div>
+        <div class="movers-group mkt-mover-col">
+          <div class="movers-label dn-t">▼ En Çok Düşen</div>
+          <div class="mkt-mover-list">${losers.map((x) => moverRow(x, false)).join("")}</div>
+        </div>`;
+      el.moversBar.querySelectorAll(".mover-pill").forEach((b) => b.addEventListener("click", () => openQuickDrawer(b.dataset.mv)));
     }
 
     renderAiMarketPulse(map);
@@ -517,18 +551,27 @@
     const dnW = ((s.dn / Math.max(1, s.total)) * 100).toFixed(1);
     const lead = s.catAvg[0];
     const lag = s.catAvg[s.catAvg.length - 1];
+    const r = 21, circ = 2 * Math.PI * r;
+    const dashOff = (circ * (1 - s.score / 100)).toFixed(1);
     el.aiMarketPulseBar.innerHTML = `
       <div class="pulse-left" style="--pulse-col:${s.col}">
-        <div class="pulse-ring">${s.score}</div>
-        <div>
+        <div class="pulse-gauge" aria-label="Piyasa Nabzı ${s.score}">
+          <svg viewBox="0 0 52 52">
+            <circle cx="26" cy="26" r="${r}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="4"/>
+            <circle cx="26" cy="26" r="${r}" fill="none" stroke="${s.col}" stroke-width="4" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOff}" transform="rotate(-90 26 26)"/>
+          </svg>
+          <span>${s.score}</span>
+        </div>
+        <div class="pulse-title-col">
           <div class="pulse-label">AI Piyasa Nabzı</div>
           <div class="pulse-state">${s.label}</div>
         </div>
       </div>
       <div class="pulse-mid">
         <div class="breadth-head">
-          <span>Piyasa Genişliği: <strong class="up-t">${s.up} ↑</strong> · <strong>${s.flat} →</strong> · <strong class="dn-t">${s.dn} ↓</strong></span>
-          <span>%${s.breadthPct.toFixed(0)} yeşil</span>
+          <span><strong class="up-t">${s.up} ↑</strong> · <span class="flat-t">${s.flat} →</span> · <strong class="dn-t">${s.dn} ↓</strong></span>
+          <span class="breadth-pct-tag">%${s.breadthPct.toFixed(0)} yeşil</span>
         </div>
         <div class="breadth-track">
           <div class="breadth-up" style="width:${upW}%"></div>
@@ -539,8 +582,8 @@
       </div>
       <div class="pulse-right">
         ${s.vix != null ? `<span class="pulse-pill">VIX ${s.vix.toFixed(1)}</span>` : ""}
-        ${lead ? `<span class="pulse-pill up-t">Lider: ${esc(lead.label)} ${fmtPct(lead.avg)}</span>` : ""}
-        ${lag && lag !== lead ? `<span class="pulse-pill dn-t">Zayıf: ${esc(lag.label)} ${fmtPct(lag.avg)}</span>` : ""}
+        ${lead ? `<span class="pulse-pill up-t">▲ ${esc(lead.label)} ${fmtPct(lead.avg)}</span>` : ""}
+        ${lag && lag !== lead ? `<span class="pulse-pill dn-t">▼ ${esc(lag.label)} ${fmtPct(lag.avg)}</span>` : ""}
       </div>`;
   }
 
@@ -729,32 +772,62 @@
       if (moreMeta) moreMeta.textContent = `${shownItems.length} / ${items.length} varlık gösteriliyor (${remaining} tane daha var)`;
       if (moreBtn) moreBtn.textContent = `Daha Fazla Göster (+${Math.min(50, remaining)})`;
     }
+    function avatarCatClass(it) {
+      const c = it.primary_category || "";
+      if (c === "coin") return "cat-coin";
+      if (c === "altin") return "cat-altin";
+      if (c === "doviz") return "cat-doviz";
+      if (c === "endeks") return "cat-endeks";
+      if (c.startsWith("yb_") || c === "yabanci" || c === "abd") return "cat-yabanci";
+      return "cat-bist";
+    }
+    function renderRangeCell(it) {
+      const lo = Number(it.day_low), hi = Number(it.day_high), pr = Number(it.price);
+      if (it.day_low == null || it.day_high == null || !Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+        return `<span class="mkt-range-empty">—</span>`;
+      }
+      const pos = Number.isFinite(pr) ? Math.max(0, Math.min(100, ((pr - lo) / (hi - lo)) * 100)) : 50;
+      return `<div class="mkt-range-wrap">
+        <div class="mkt-range-nums"><span>${fmtNum(lo, it.currency)}</span><span>${fmtNum(hi, it.currency)}</span></div>
+        <div class="mkt-range-track"><span class="mkt-range-fill" style="width:${pos.toFixed(1)}%"></span><span class="mkt-range-dot" style="left:${pos.toFixed(1)}%"></span></div>
+      </div>`;
+    }
+
     tbody.innerHTML = shownItems.map((it) => {
       const isFav = state.favorites.has(it.symbol);
       const prev = state.lastPrices.get(it.symbol);
       let flash = "";
       if (prev !== undefined && it.price !== null) flash = it.price > prev + 1e-9 ? "flash-up" : it.price < prev - 1e-9 ? "flash-down" : "";
       if (it.price !== null) state.lastPrices.set(it.symbol, it.price);
-      const rng = it.day_low != null && it.day_high != null ? `${fmtNum(it.day_low, it.currency)} – ${fmtNum(it.day_high, it.currency)}` : "—";
+      const rngPlain = it.day_low != null && it.day_high != null ? `${fmtNum(it.day_low, it.currency)} – ${fmtNum(it.day_high, it.currency)}` : "—";
       let secondColCell;
       if (isBistMode) {
         const volStr = fmtCompactVol(it.volume);
-        secondColCell = volStr ? `${volStr} lot` : rng;
+        secondColCell = volStr ? `${volStr} lot` : rngPlain;
       } else {
         secondColCell = it.currency === "TRY" ? `${fmtNum(it.price, "TRY")} ₺` : it.price_try != null ? `${fmtNum(it.price_try, "TRY")} ₺` : "—";
       }
       const regionTag = (it.categories || []).includes("yb_avrupa") ? "Avrupa" : (it.categories || []).includes("yb_asya") ? "Asya" : (it.categories || []).includes("yb_abd") ? "ABD" : (CAT_LABELS[it.primary_category] || it.primary_category);
       const dispSym = displayShortSymbol(it);
+      const monoLbl = dispSym.replace(/[^A-Z0-9]/gi, "").slice(0, 3).toUpperCase() || dispSym.slice(0, 2).toUpperCase();
       return `
         <tr data-symbol="${esc(it.symbol)}" class="${flash}">
-          <td class="col-fav"><button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav="${esc(it.symbol)}">${isFav ? "★" : "☆"}</button></td>
-          <td><div class="asset-cell"><div class="asset-top"><span class="asset-symbol" title="${esc(it.symbol)}">${esc(dispSym)}</span><span class="cat-dot">${esc(regionTag)}</span></div><span class="asset-name">${esc(it.name)}</span></div></td>
+          <td class="col-fav"><button type="button" class="fav-btn ${isFav ? "active" : ""}" data-fav="${esc(it.symbol)}" aria-label="Favori">${isFav ? "★" : "☆"}</button></td>
+          <td>
+            <div class="mkt-asset-row">
+              <span class="mkt-avatar ${avatarCatClass(it)}" aria-hidden="true">${esc(monoLbl)}</span>
+              <div class="asset-cell">
+                <div class="asset-top"><span class="asset-symbol" title="${esc(it.symbol)}">${esc(dispSym)}</span><span class="cat-dot">${esc(regionTag)}</span></div>
+                <span class="asset-name">${esc(it.name)}</span>
+              </div>
+            </div>
+          </td>
           <td class="num"><span class="price-main">${fmtNum(it.price, it.currency)}</span><span class="price-curr">${esc(currSym(it.currency))}</span></td>
-          <td class="num hide-sm" style="color:var(--text-muted)">${secondColCell}</td>
+          <td class="num hide-sm mkt-sub-num">${secondColCell}</td>
           <td class="num"><span class="change-pill ${chgCls(it.change_pct)}">${fmtPct(it.change_pct)}</span></td>
-          <td class="num range-cell hide-md">${rng}</td>
+          <td class="num range-cell hide-md">${renderRangeCell(it)}</td>
           <td class="col-spark hide-md">${sparkSvg(it.sparkline, it.change_pct)}</td>
-          <td class="col-action"><div class="row-actions-group"><button type="button" class="mini-ai-btn" data-ai-sym="${esc(it.symbol)}" title="${esc(dispSym)} için AI Teknik Analizi çalıştır">✦ AI</button><button type="button" class="mini-chart-btn">Grafik →</button></div></td>
+          <td class="col-action"><div class="row-actions-group"><button type="button" class="mini-ai-btn" data-ai-sym="${esc(it.symbol)}" title="${esc(dispSym)} için AI Teknik Analizi çalıştır">✦ AI</button><button type="button" class="mini-chart-btn">Grafik</button></div></td>
         </tr>`;
     }).join("");
     tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => {
