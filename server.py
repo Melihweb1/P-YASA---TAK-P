@@ -49,11 +49,14 @@ from db import (
     get_meta,
     get_settings,
     get_valid_session,
+    get_app_kv,
     has_auth_user,
+    has_daily_health_report,
     init_db,
     is_cloud_db_active,
     list_alarms,
     list_auth_users,
+    list_daily_health_reports,
     list_funds,
     list_portfolio_summary,
     log_auth_event,
@@ -61,8 +64,10 @@ from db import (
     query_assets,
     reset_alarm,
     revoke_all_sessions,
+    save_daily_health_report,
     save_session,
     save_settings,
+    set_app_kv,
     set_user_totp,
     sync_catalog,
     touch_session,
@@ -392,16 +397,158 @@ def crypto_refresh_loop() -> None:
             break
 
 
-def _prune_old_records() -> None:
+def _prune_old_records() -> dict:
     """Süresi dolmuş oturumları ve gereksiz eski log satırlarını sessizce temizler."""
+    stats = {"sessions": 0, "fetch_runs": 0, "audit_logs": 0, "reports": 0}
     try:
         now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with get_conn() as conn:
-            conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso,))
-            conn.execute("DELETE FROM fetch_runs WHERE id NOT IN (SELECT id FROM fetch_runs ORDER BY id DESC LIMIT 100)")
-            conn.execute("DELETE FROM auth_audit_log WHERE id NOT IN (SELECT id FROM auth_audit_log ORDER BY id DESC LIMIT 200)")
+            c1 = conn.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (now_iso,))
+            c2 = conn.execute("DELETE FROM fetch_runs WHERE id NOT IN (SELECT id FROM fetch_runs ORDER BY id DESC LIMIT 100)")
+            c3 = conn.execute("DELETE FROM auth_audit_log WHERE id NOT IN (SELECT id FROM auth_audit_log ORDER BY id DESC LIMIT 200)")
+            c4 = conn.execute("DELETE FROM daily_health_reports WHERE report_date NOT IN (SELECT report_date FROM daily_health_reports ORDER BY report_date DESC LIMIT 60)")
+            stats["sessions"] = int(getattr(c1, "rowcount", 0) or 0)
+            stats["fetch_runs"] = int(getattr(c2, "rowcount", 0) or 0)
+            stats["audit_logs"] = int(getattr(c3, "rowcount", 0) or 0)
+            stats["reports"] = int(getattr(c4, "rowcount", 0) or 0)
     except Exception:
         pass
+    return stats
+
+
+_DAILY_AUDIT_LOCK = threading.Lock()
+
+
+def run_daily_health_audit(reason: str = "auto", notify_telegram: bool = True) -> dict | None:
+    """
+    7/24 bulut günlük sistem denetimi:
+      1) Çapraz fiyat sorgulama (Binance ↔ CoinGecko, Yahoo ↔ Truncgil TR)
+      2) Tüm varlık fiyat bütünlüğü (eksik / NULL / <= 0)
+      3) TEFAS fonları, analiz ve coin sinyalleri tazelik kontrolü
+      4) Otomatik güvenli DB temizliği (süresi dolmuş oturum & eski log satırları)
+      5) Sonucu Turso `daily_health_reports` tablosuna kaydet (+ Telegram açıksa bildir)
+    """
+    if not _DAILY_AUDIT_LOCK.acquire(blocking=False):
+        return None
+    try:
+        now_utc = datetime.now(timezone.utc)
+        tsi_now = now_utc + timedelta(hours=3)
+        report_date = tsi_now.strftime("%Y-%m-%d")
+        actions_done: list[str] = []
+        issues: list[str] = []
+
+        # 1) Çapraz doğrulama
+        try:
+            run_cross_check()
+            actions_done.append("Çapraz fiyat sorgulaması çalıştırıldı (Binance ↔ CoinGecko · Yahoo ↔ Truncgil).")
+        except Exception as exc:
+            issues.append(f"Çapraz doğrulama hatası: {exc}")
+
+        # 2) Fiyat bütünlüğü, fon ve analiz kontrolleri
+        total_assets = 0
+        ok_assets = 0
+        bad_prices = 0
+        funds_count = 0
+        analysis_count = 0
+        cc_verified = 0
+        cc_warnings = 0
+        cc_divergent = 0
+        warn_symbols: list[str] = []
+        with get_conn() as conn:
+            total_assets = int(conn.execute("SELECT COUNT(*) AS c FROM assets").fetchone()["c"])
+            bad_rows = conn.execute(
+                """
+                SELECT a.symbol, a.currency, l.price, l.price_try
+                FROM assets a
+                LEFT JOIN latest_prices l ON l.symbol = a.symbol
+                WHERE l.price IS NULL OR l.price <= 0
+                   OR ((l.price_try IS NULL OR l.price_try <= 0) AND a.currency != 'PTS')
+                """
+            ).fetchall()
+            bad_prices = len(bad_rows)
+            ok_assets = max(0, total_assets - bad_prices)
+            if bad_prices > 0:
+                bad_list = ", ".join(r["symbol"] for r in bad_rows[:8])
+                issues.append(f"{bad_prices} varlıkta eksik/geçersiz fiyat bulundu: {bad_list}")
+            else:
+                actions_done.append(f"Tüm varlık fiyatları doğrulandı ({ok_assets}/{total_assets} sağlam).")
+
+            funds_count = int(conn.execute("SELECT COUNT(*) AS c FROM funds").fetchone()["c"])
+            max_ad = conn.execute("SELECT MAX(analysis_date) AS d FROM daily_analysis").fetchone()["d"]
+            if max_ad:
+                analysis_count = int(conn.execute("SELECT COUNT(*) AS c FROM daily_analysis WHERE analysis_date = ?", (max_ad,)).fetchone()["c"])
+            actions_done.append(f"TEFAS fon ({funds_count}) ve günlük analiz ({analysis_count}) kayıtları kontrol edildi.")
+
+            cc_rows = conn.execute("SELECT symbol, status, diff_pct FROM cross_checks").fetchall()
+            for r in cc_rows:
+                if r["status"] == "verified":
+                    cc_verified += 1
+                elif r["status"] == "warning":
+                    cc_warnings += 1
+                    warn_symbols.append(f"{r['symbol']} ({float(r['diff_pct'] or 0):+.2f}%)")
+                elif r["status"] == "divergent":
+                    cc_divergent += 1
+                    warn_symbols.append(f"{r['symbol']} SAPMA ({float(r['diff_pct'] or 0):+.2f}%)")
+            if cc_divergent > 0:
+                issues.append(f"Yüksek çapraz sapma: {', '.join(warn_symbols)}")
+            elif cc_warnings > 0:
+                issues.append(f"Küçük çapraz fiyat farkı (genelde tatil/kur makası): {', '.join(warn_symbols)}")
+
+        # 3) Otomatik güvenli temizlik
+        prune = _prune_old_records()
+        cleaned_sessions = prune["sessions"]
+        cleaned_logs = prune["fetch_runs"] + prune["audit_logs"] + prune["reports"]
+        actions_done.append(
+            f"Otomatik temizlik yapıldı: {cleaned_sessions} süresi dolmuş oturum, {prune['fetch_runs']} eski tarama, {prune['audit_logs']} eski giriş kaydı silindi."
+        )
+
+        overall = "error" if (bad_prices > 0 or cc_divergent > 0) else ("warning" if cc_warnings > 0 else "ok")
+        status_label = "SORUNSUZ" if overall == "ok" else ("UYARI VAR" if overall == "warning" else "HATA VAR")
+        summary_tr = (
+            f"[{report_date} · {status_label}] {ok_assets}/{total_assets} varlık sağlam · "
+            f"Çapraz: {cc_verified} doğrulandı, {cc_warnings} uyarı, {cc_divergent} sapma · "
+            f"TEFAS: {funds_count} fon · Temizlik: {cleaned_sessions} oturum, {cleaned_logs} eski log."
+        )
+        report = {
+            "report_date": report_date,
+            "checked_at": now_utc.isoformat(timespec="seconds"),
+            "overall": overall,
+            "total_assets": total_assets,
+            "ok_assets": ok_assets,
+            "bad_prices": bad_prices,
+            "cc_verified": cc_verified,
+            "cc_warnings": cc_warnings,
+            "cc_divergent": cc_divergent,
+            "funds_count": funds_count,
+            "cleaned_sessions": cleaned_sessions,
+            "cleaned_logs": cleaned_logs,
+            "summary_tr": summary_tr,
+            "details": {
+                "reason": reason,
+                "actions_done": actions_done,
+                "issues": issues,
+                "warn_symbols": warn_symbols,
+                "analysis_count": analysis_count,
+                "prune": prune,
+            },
+        }
+        save_daily_health_report(report)
+        _cache_invalidate("data_health")
+
+        # Telegram etkinse günlük özeti bildir
+        if notify_telegram:
+            try:
+                st = get_settings(include_secrets=True)
+                if st.get("telegram_enabled") and st.get("telegram_token") and st.get("telegram_chat_id"):
+                    lines = [f"📊 Günlük Sistem Raporu ({report_date})", summary_tr]
+                    if issues:
+                        lines.append("⚠️ " + " | ".join(issues[:3]))
+                    send_telegram_message(st["telegram_token"], st["telegram_chat_id"], "\n".join(lines))
+            except Exception:
+                pass
+        return report
+    finally:
+        _DAILY_AUDIT_LOCK.release()
 
 
 def auto_refresh_loop() -> None:
@@ -414,23 +561,33 @@ def auto_refresh_loop() -> None:
         threading.Thread(target=crypto_refresh_loop, daemon=True).start()
 
     last_checked_day = None
+    last_audit_day = None
     last_prune_ts = 0.0
     while not STOP_EVENT.wait(1.0):
         now = time.time()
-        dt_now = datetime.now()
-        today_str = dt_now.strftime("%Y-%m-%d")
+        tsi_now = datetime.now(timezone.utc) + timedelta(hours=3)
+        today_str = tsi_now.strftime("%Y-%m-%d")
 
         # Saatte bir eski oturum ve log kayıtlarını temizle (DB hızlı kalsın)
         if now - last_prune_ts >= 3600:
             last_prune_ts = now
             threading.Thread(target=_prune_old_records, daemon=True).start()
 
-        if last_checked_day != today_str and (dt_now.hour >= 9 or get_latest_analysis_date() is None):
+        if last_checked_day != today_str and (tsi_now.hour >= 9 or get_latest_analysis_date() is None):
             if get_latest_analysis_date() != today_str:
                 last_checked_day = today_str
                 run_analysis_async()
             else:
                 last_checked_day = today_str
+
+        # Her sabah 09:05 TSİ sonrası (PC kapalı olsa bile bulutta!) günde 1 kez tam denetim + çapraz sorgu + temizlik + rapor
+        if last_audit_day != today_str and tsi_now.hour >= 9 and tsi_now.minute >= 5:
+            last_audit_day = today_str
+            try:
+                if not has_daily_health_report(today_str):
+                    threading.Thread(target=run_daily_health_audit, kwargs={"reason": "daily_cloud"}, daemon=True).start()
+            except Exception:
+                pass
 
         should_full = False
         should_cc = False
@@ -864,6 +1021,16 @@ class AppHandler(BaseHTTPRequestHandler):
 
         sess = self._require_auth()
         if not sess:
+            return
+
+        if path == "/api/admin/daily-reports":
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Yalnızca yönetici erişebilir."}, status=403)
+                return
+            send_json(self, {
+                "rule": get_app_kv("daily_auto_audit_rule", ""),
+                "reports": list_daily_health_reports(limit=30),
+            })
             return
 
         if path == "/api/data-health":
@@ -1564,6 +1731,20 @@ class AppHandler(BaseHTTPRequestHandler):
                 send_json(self, {"item": item}, status=201)
             except Exception as exc:
                 send_json(self, {"error": str(exc)}, status=400)
+            return
+
+        if parsed.path == "/api/admin/daily-reports/run":
+            sess = self._require_auth()
+            if not sess:
+                return
+            if not self._is_admin(sess):
+                send_json(self, {"error": "Yalnızca yönetici erişebilir."}, status=403)
+                return
+            rep = run_daily_health_audit(reason="manual_admin", notify_telegram=False)
+            if rep is None:
+                send_json(self, {"error": "Günlük denetim zaten çalışıyor."}, status=409)
+                return
+            send_json(self, {"ok": True, "report": rep, "reports": list_daily_health_reports(limit=30)})
             return
 
         if parsed.path == "/api/admin/users":

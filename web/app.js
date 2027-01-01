@@ -4042,10 +4042,62 @@
             </div>
             ${issueHtml}
             ${warnsHtml}
+            <div id="dhDailyReportsBox" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+              <div style="font-size:12px;color:var(--text-dim)">Günlük bulut raporları yükleniyor…</div>
+            </div>
           `;
+          loadDailyHealthReports();
         }
       }
     } catch (_err) { /* sessiz */ }
+  }
+
+  async function loadDailyHealthReports() {
+    const box = document.getElementById("dhDailyReportsBox");
+    if (!box || !state.isAdmin) return;
+    try {
+      const r = await fetch("/api/admin/daily-reports", { cache: "no-store" });
+      if (!r.ok) { box.innerHTML = ""; return; }
+      const dr = await r.json();
+      const reps = dr.reports || [];
+      const rows = reps.slice(0, 7).map((it) => {
+        const col = it.overall === "ok" ? "#0ecb81" : it.overall === "warning" ? "#fcd535" : "#f6465d";
+        const lbl = it.overall === "ok" ? "Sağlıklı" : it.overall === "warning" ? "Uyarı" : "Hata";
+        const acts = (it.details && Array.isArray(it.details.actions_done)) ? it.details.actions_done : [];
+        return `<div style="background:#0b0e13;border:1px solid var(--line);border-left:3px solid ${col};border-radius:8px;padding:9px 11px;margin-top:7px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong class="mono" style="font-size:12px;color:#f8fafc">${esc(it.report_date)}</strong>
+            <span style="font-size:10.5px;font-weight:800;color:${col}">${lbl}</span>
+          </div>
+          <div style="font-size:11.3px;color:#cbd5e1;margin-top:4px;line-height:1.45">${esc(it.summary_tr)}</div>
+          ${acts.length ? `<ul style="margin:5px 0 0 16px;padding:0;font-size:10.8px;color:var(--text-muted);line-height:1.45">${acts.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+        </div>`;
+      }).join("") || `<div style="font-size:11.5px;color:var(--text-dim);margin-top:6px">Henüz kayıtlı günlük rapor yok.</div>`;
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:12.5px;color:#fcd535">📅 Günlük Otomatik Raporlar (Bulut · 7/24)</strong>
+          <button type="button" class="ghost-btn" id="dhRunAuditBtn" style="padding:4px 10px;font-size:11px">Şimdi Test &amp; Kaydet</button>
+        </div>
+        ${dr.rule ? `<div style="font-size:11px;color:var(--text-dim);margin-top:4px">Kayıtlı Kural: ${esc(dr.rule)}</div>` : ""}
+        ${rows}`;
+      const runBtn = document.getElementById("dhRunAuditBtn");
+      if (runBtn) {
+        runBtn.addEventListener("click", async () => {
+          runBtn.disabled = true;
+          runBtn.textContent = "Çalışıyor…";
+          const rr = await fetch("/api/admin/daily-reports/run", { method: "POST" });
+          if (rr.ok) {
+            showToast("Günlük denetim çalıştırıldı ve Turso veritabanına kaydedildi.");
+            loadDailyHealthReports();
+            fetchDataHealth(false);
+          } else {
+            showToast("Denetim çalıştırılamadı.");
+            runBtn.disabled = false;
+            runBtn.textContent = "Şimdi Test & Kaydet";
+          }
+        });
+      }
+    } catch (_e) { /* sessiz */ }
   }
   if (dhBtn && dhModal) {
     dhBtn.addEventListener("click", () => {

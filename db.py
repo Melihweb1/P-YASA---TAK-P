@@ -207,6 +207,23 @@ def init_db() -> None:
                 value TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS daily_health_reports (
+                report_date TEXT PRIMARY KEY,
+                checked_at TEXT NOT NULL,
+                overall TEXT NOT NULL,
+                total_assets INTEGER NOT NULL DEFAULT 0,
+                ok_assets INTEGER NOT NULL DEFAULT 0,
+                bad_prices INTEGER NOT NULL DEFAULT 0,
+                cc_verified INTEGER NOT NULL DEFAULT 0,
+                cc_warnings INTEGER NOT NULL DEFAULT 0,
+                cc_divergent INTEGER NOT NULL DEFAULT 0,
+                funds_count INTEGER NOT NULL DEFAULT 0,
+                cleaned_sessions INTEGER NOT NULL DEFAULT 0,
+                cleaned_logs INTEGER NOT NULL DEFAULT 0,
+                summary_tr TEXT NOT NULL,
+                details_json TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS cross_checks (
                 symbol TEXT PRIMARY KEY,
                 name TEXT,
@@ -2071,3 +2088,102 @@ def list_funds(category: str = "all", search: str = "", sort_by: str = "investor
             reverse=reverse,
         )
     return items
+
+
+# ---------------- Günlük Otomatik Sistem Denetimi & Raporlar (7/24 Bulut) ----------------
+
+def set_app_kv(key: str, value: str) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO app_settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (str(key), str(value)),
+        )
+
+
+def get_app_kv(key: str, default: str = "") -> str:
+    with get_conn() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (str(key),)).fetchone()
+    return str(row["value"]) if row else default
+
+
+def has_daily_health_report(report_date: str) -> bool:
+    with get_conn() as conn:
+        row = conn.execute("SELECT 1 FROM daily_health_reports WHERE report_date = ?", (report_date,)).fetchone()
+    return row is not None
+
+
+def save_daily_health_report(report: dict) -> None:
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO daily_health_reports (
+                report_date, checked_at, overall, total_assets, ok_assets, bad_prices,
+                cc_verified, cc_warnings, cc_divergent, funds_count,
+                cleaned_sessions, cleaned_logs, summary_tr, details_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(report_date) DO UPDATE SET
+                checked_at = excluded.checked_at,
+                overall = excluded.overall,
+                total_assets = excluded.total_assets,
+                ok_assets = excluded.ok_assets,
+                bad_prices = excluded.bad_prices,
+                cc_verified = excluded.cc_verified,
+                cc_warnings = excluded.cc_warnings,
+                cc_divergent = excluded.cc_divergent,
+                funds_count = excluded.funds_count,
+                cleaned_sessions = excluded.cleaned_sessions,
+                cleaned_logs = excluded.cleaned_logs,
+                summary_tr = excluded.summary_tr,
+                details_json = excluded.details_json
+            """,
+            (
+                report["report_date"],
+                report["checked_at"],
+                report["overall"],
+                int(report.get("total_assets", 0)),
+                int(report.get("ok_assets", 0)),
+                int(report.get("bad_prices", 0)),
+                int(report.get("cc_verified", 0)),
+                int(report.get("cc_warnings", 0)),
+                int(report.get("cc_divergent", 0)),
+                int(report.get("funds_count", 0)),
+                int(report.get("cleaned_sessions", 0)),
+                int(report.get("cleaned_logs", 0)),
+                report["summary_tr"],
+                json.dumps(report.get("details", {}), ensure_ascii=False),
+            ),
+        )
+
+
+def list_daily_health_reports(limit: int = 30) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM daily_health_reports ORDER BY report_date DESC LIMIT ?",
+            (max(1, min(100, int(limit))),),
+        ).fetchall()
+    out = []
+    for r in rows:
+        try:
+            details = json.loads(r["details_json"] or "{}")
+        except Exception:
+            details = {}
+        out.append({
+            "report_date": r["report_date"],
+            "checked_at": r["checked_at"],
+            "overall": r["overall"],
+            "total_assets": r["total_assets"],
+            "ok_assets": r["ok_assets"],
+            "bad_prices": r["bad_prices"],
+            "cc_verified": r["cc_verified"],
+            "cc_warnings": r["cc_warnings"],
+            "cc_divergent": r["cc_divergent"],
+            "funds_count": r["funds_count"],
+            "cleaned_sessions": r["cleaned_sessions"],
+            "cleaned_logs": r["cleaned_logs"],
+            "summary_tr": r["summary_tr"],
+            "details": details,
+        })
+    return out
