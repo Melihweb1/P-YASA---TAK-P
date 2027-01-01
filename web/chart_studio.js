@@ -32,6 +32,7 @@
     analysis: null,
     asset: null,
     paperMarkers: null,
+    aiPlan: null,
     // Görünür pencere (Zoom/Pan)
     viewStart: 0,
     viewEnd: 0,
@@ -369,6 +370,11 @@
       if (!res.ok) throw new Error("Grafik alınamadı");
       const data = await res.json();
       st.paperMarkers = (mRes && mRes.ok) ? await mRes.json() : null;
+      if (st.aiPlan && st.aiPlan.symbol !== st.symbol) {
+        st.aiPlan = null;
+        const box = document.getElementById("aiVerdictBox");
+        if (box) box.classList.add("hidden");
+      }
       st.asset = data.asset;
       st.candles = data.candles || [];
       st.analysis = data.analysis || null;
@@ -804,6 +810,48 @@
       });
     }
 
+    // AI Anlık Analiz Çizgileri (Trend + Destek + Hedef + Stop)
+    if (st.aiPlan && st.aiPlan.symbol === st.symbol) {
+      const ap = st.aiPlan;
+      const drawAiHLine = (price, color, label, dash) => {
+        if (price == null || !Number.isFinite(Number(price))) return;
+        const py = yAt(Number(price));
+        if (py < pad.t - 4 || py > pad.t + ch + 4) return;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.9;
+        if (dash) ctx.setLineDash(dash);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, py);
+        ctx.lineTo(w - pad.r, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = "bold 10px Inter, sans-serif";
+        const tw = ctx.measureText(label).width + 12;
+        const lx = Math.max(pad.l + 6, w - pad.r - tw - 6);
+        ctx.fillStyle = color;
+        ctx.fillRect(lx, py - 9, tw, 18);
+        ctx.fillStyle = (color === "#f0b90b" || color === "#fcd535") ? "#0b0e11" : "#fff";
+        ctx.textAlign = "left";
+        ctx.fillText(label, lx + 6, py + 3.5);
+        ctx.restore();
+      };
+      if (ap.trendStartIdx != null && ap.trendEndIdx != null && ap.trendStartIdx >= sIdx && ap.trendEndIdx <= eIdx) {
+        ctx.save();
+        ctx.strokeStyle = "#f0b90b";
+        ctx.lineWidth = 2.1;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(xAt(ap.trendStartIdx), yAt(ap.trendStartPrice));
+        ctx.lineTo(xAt(ap.trendEndIdx), yAt(ap.trendEndPrice));
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawAiHLine(ap.target, "#0ecb81", `AI HEDEF ${fmtAxis(ap.target, curr)}`, [6, 4]);
+      drawAiHLine(ap.support, "#34e09b", `AI DESTEK ${fmtAxis(ap.support, curr)}`, [4, 4]);
+      drawAiHLine(ap.stop, "#f6465d", `AI STOP ${fmtAxis(ap.stop, curr)}`, [5, 3]);
+    }
+
     // Görünür Yüksek / Düşük etiketleri
     ctx.font = "600 10px Inter, sans-serif";
     ctx.fillStyle = "#b2b5be";
@@ -1154,6 +1202,201 @@
       const p = document.getElementById("view-studio");
       if (p && !p.classList.contains("hidden")) draw();
     });
+
+    // AI Analiz Yap butonu (indikatörleri aç, çizgileri çiz, net ALINIR / BEKLE / ALINMAZ fikir ver)
+    const aiBtn = document.getElementById("tvAiAnalyzeBtn");
+    const aiClearBtn = document.getElementById("aiClearLinesBtn");
+    if (aiClearBtn) {
+      aiClearBtn.addEventListener("click", () => {
+        st.aiPlan = null;
+        const box = document.getElementById("aiVerdictBox");
+        if (box) box.classList.add("hidden");
+        draw();
+      });
+    }
+    if (aiBtn) {
+      aiBtn.addEventListener("click", () => runAiChartAnalysis());
+    }
+  }
+
+  function runAiChartAnalysis() {
+    const candles = st.candles;
+    if (!candles || candles.length < 20 || !st.cachedInd) {
+      const box = document.getElementById("aiVerdictBox");
+      if (box) box.classList.add("hidden");
+      return;
+    }
+    const e = els();
+    // Temel indikatörleri otomatik aktif et ki çizgiler grafikte görünsün
+    if (e.ovEma20) e.ovEma20.checked = true;
+    if (e.ovSupertrend) e.ovSupertrend.checked = true;
+    if (e.ovBB) e.ovBB.checked = true;
+    if (e.ovVwap) e.ovVwap.checked = true;
+    if (e.ovLevels) e.ovLevels.checked = true;
+    if (e.ovVol) e.ovVol.checked = true;
+    if (e.subPanelSel && e.subPanelSel.value === "none") {
+      e.subPanelSel.value = "rsi";
+      st.subPanel = "rsi";
+    }
+
+    const n = candles.length;
+    const i = n - 1;
+    const last = candles[i];
+    const price = last.close;
+    const ind = st.cachedInd;
+    const curr = (st.asset && st.asset.currency) || "TRY";
+
+    const ema20 = ind.ema20[i];
+    const stDir = ind.stData.dir[i];
+    const rsi = ind.rsi[i];
+    const macdH = ind.macd.hist[i];
+    const macdPrev = i > 0 ? ind.macd.hist[i - 1] : null;
+    const vwap = ind.vwap[i];
+    const bbU = ind.bb.upper[i];
+    const bbL = ind.bb.lower[i];
+    const atr = ind.atr[i] || (price * 0.03);
+
+    // 20 bar destek / direnç ve trend çizgisi
+    const look = Math.min(25, n);
+    const slice = candles.slice(n - look);
+    let minLow = Infinity, maxHigh = -Infinity, minIdx = n - look, maxIdx = n - look;
+    slice.forEach((c, k) => {
+      if (c.low < minLow) { minLow = c.low; minIdx = n - look + k; }
+      if (c.high > maxHigh) { maxHigh = c.high; maxIdx = n - look + k; }
+    });
+
+    let score = 50;
+    const reasons = [];
+
+    if (stDir === 1) {
+      score += 18;
+      reasons.push("Supertrend (10,3) AL yönünde — ana trend yukarı.");
+    } else if (stDir === -1) {
+      score -= 18;
+      reasons.push("Supertrend (10,3) SAT yönünde — aşağı baskı var.");
+    }
+
+    if (ema20 != null) {
+      if (price > ema20) {
+        score += 12;
+        reasons.push(`Fiyat EMA20 (${fmtAxis(ema20, curr)}) üstünde — kısa vade güçlü.`);
+      } else {
+        score -= 12;
+        reasons.push(`Fiyat EMA20 (${fmtAxis(ema20, curr)}) altında — zayıf eğilim.`);
+      }
+    }
+
+    if (rsi != null) {
+      if (rsi >= 45 && rsi <= 66) {
+        score += 10;
+        reasons.push(`RSI ${rsi.toFixed(1)} sağlıklı bölgede (aşırı şişmemiş).`);
+      } else if (rsi > 72) {
+        score -= 12;
+        reasons.push(`RSI ${rsi.toFixed(1)} aşırı alımda — tepeden alma riski yüksek!`);
+      } else if (rsi < 32) {
+        score += 6;
+        reasons.push(`RSI ${rsi.toFixed(1)} aşırı satımda — tepki yükselişi gelebilir.`);
+      } else if (rsi < 45) {
+        score -= 5;
+        reasons.push(`RSI ${rsi.toFixed(1)} ivme zayıf.`);
+      }
+    }
+
+    if (macdH != null) {
+      if (macdH > 0 && (macdPrev == null || macdH >= macdPrev)) {
+        score += 10;
+        reasons.push("MACD momentumu pozitif ve güçleniyor.");
+      } else if (macdH < 0 && (macdPrev == null || macdH <= macdPrev)) {
+        score -= 10;
+        reasons.push("MACD momentumu negatif ve zayıflıyor.");
+      } else {
+        reasons.push(macdH >= 0 ? "MACD pozitif ama ivme yavaşlıyor." : "MACD negatif ama toparlanma sinyali var.");
+      }
+    }
+
+    if (vwap != null) {
+      if (price >= vwap) {
+        score += 5;
+        reasons.push("Fiyat VWAP ortalamasının üstünde.");
+      } else {
+        score -= 5;
+        reasons.push("Fiyat VWAP altında — satıcılar baskın.");
+      }
+    }
+
+    if (bbU != null && bbL != null) {
+      if (price >= bbU * 0.995) {
+        score -= 7;
+        reasons.push("Fiyat Bollinger üst bandına dayanmış (düzeltme riski).");
+      } else if (price <= bbL * 1.01) {
+        score += 5;
+        reasons.push("Fiyat Bollinger alt bandında (destek bölgesi).");
+      }
+    }
+
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    let verdict = "BEKLE";
+    let vCls = "wait";
+    let fillCol = "#f0b90b";
+    if (score >= 66) {
+      verdict = "ALINIR";
+      vCls = "buy";
+      fillCol = "#0ecb81";
+    } else if (score < 42) {
+      verdict = "ALINMAZ";
+      vCls = "sell";
+      fillCol = "#f6465d";
+    }
+
+    // AI Destek / Stop / Hedef çizgi hesapları
+    const support = Math.min(price * 0.99, Math.max(minLow, price - 1.3 * atr));
+    const stop = Math.max(0, Math.min(support * 0.985, price - 1.7 * atr));
+    const rawTarget = Math.max(maxHigh, price + 2.4 * atr);
+    const target = rawTarget > price * 1.01 ? rawTarget : price * 1.06;
+    const risk = Math.max(1e-9, price - stop);
+    const reward = Math.max(0, target - price);
+    const rr = reward / risk;
+
+    // Trend çizgisi: yükseliş eğiliminde en düşük → son fiyat, düşüşte en yüksek → son fiyat
+    const isBullTrend = stDir === 1 || (ema20 != null && price >= ema20);
+    st.aiPlan = {
+      symbol: st.symbol,
+      support,
+      stop,
+      target,
+      verdict,
+      score,
+      trendStartIdx: isBullTrend ? minIdx : maxIdx,
+      trendStartPrice: isBullTrend ? minLow : maxHigh,
+      trendEndIdx: i,
+      trendEndPrice: price,
+    };
+
+    const box = document.getElementById("aiVerdictBox");
+    const badge = document.getElementById("aiVerdictBadge");
+    const scEl = document.getElementById("aiVerdictScore");
+    const fill = document.getElementById("aiScoreFill");
+    const lvls = document.getElementById("aiVerdictLevels");
+    const rList = document.getElementById("aiVerdictReasons");
+    if (box && badge && scEl && fill && lvls && rList) {
+      box.classList.remove("hidden");
+      badge.className = `ai-v-badge ${vCls}`;
+      badge.textContent = verdict;
+      scEl.textContent = `${score} / 100`;
+      fill.style.width = `${score}%`;
+      fill.style.background = fillCol;
+      const upPct = ((target - price) / price * 100).toFixed(1);
+      const dnPct = ((stop - price) / price * 100).toFixed(1);
+      lvls.innerHTML = [
+        ["AI Destek", fmtAxis(support, curr), "#34e09b"],
+        ["AI Hedef", `${fmtAxis(target, curr)} (+%${upPct})`, "#0ecb81"],
+        ["AI Stop", `${fmtAxis(stop, curr)} (%${dnPct})`, "#f6465d"],
+        ["Risk / Ödül", `1 : ${rr.toFixed(2)}`, rr >= 1.5 ? "#0ecb81" : "#fcd535"],
+      ].map(([l, v, col]) => `<div class="ai-lvl"><span>${l}</span><strong style="color:${col}">${v}</strong></div>`).join("");
+      rList.innerHTML = reasons.map((t) => `<li>${t}</li>`).join("");
+      box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+    draw();
   }
 
   window.ChartStudio = {

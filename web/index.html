@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=59" />
+  <link rel="stylesheet" href="/styles.css?v=60" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -392,6 +392,7 @@
               <button type="button" data-ctype="area">Alan</button>
             </div>
             <div class="tv-sep"></div>
+            <button type="button" class="tv-btn tv-ai-btn" id="tvAiAnalyzeBtn" title="Seçili varlığı tüm indikatörlerle analiz et, çizgileri grafiğe çiz ve fikir ver">AI Analiz Yap</button>
             <div class="tv-ind-wrap">
               <button type="button" class="tv-btn" id="tvIndBtn">ƒx İndikatörler</button>
               <div class="tv-ind-popover hidden" id="tvIndPopover">
@@ -460,6 +461,22 @@
           </div>
 
           <aside class="tv-right-panel">
+            <!-- AI Anlık Teknik Analiz Kartı -->
+            <div class="ai-verdict-box hidden" id="aiVerdictBox">
+              <div class="ai-v-head">
+                <span class="ai-v-tag">AI ANALİZ</span>
+                <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="AI çizgilerini temizle">Temizle</button>
+              </div>
+              <div class="ai-v-main">
+                <span class="ai-v-badge" id="aiVerdictBadge">—</span>
+                <strong class="mono" id="aiVerdictScore">—</strong>
+              </div>
+              <div class="score-track" style="margin:6px 0 8px"><div id="aiScoreFill" class="score-fill"></div></div>
+              <div class="ai-v-levels" id="aiVerdictLevels"></div>
+              <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
+              <div class="ai-v-foot">Bilgi amaçlı · Son karar her zaman sende (yatırım tavsiyesi değildir).</div>
+            </div>
+
             <div class="side-section">
               <div class="side-label">Sabah Analizi</div>
               <div class="side-signal-row">
@@ -1175,7 +1192,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=59"></script>
-  <script src="/app.js?v=59"></script>
+  <script src="/chart_studio.js?v=60"></script>
+  <script src="/app.js?v=60"></script>
 </body>
 </html>
