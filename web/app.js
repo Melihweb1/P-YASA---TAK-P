@@ -32,6 +32,8 @@
     coinAction: "all",
     coinTf: "1h",
     marketMode: "table",
+    tableDensity: (() => { try { return localStorage.getItem("piyasa_density_v1") || "cozy"; } catch { return "cozy"; } })(),
+    drawerSymbol: null,
     newsCat: "all",
     calRegion: "all",
     newsCalendar: [],
@@ -738,7 +740,11 @@
           <td class="col-action"><div class="row-actions-group"><button type="button" class="mini-ai-btn" data-ai-sym="${esc(it.symbol)}" title="${esc(dispSym)} için AI Teknik Analizi çalıştır">✦ AI</button><button type="button" class="mini-chart-btn">Grafik →</button></div></td>
         </tr>`;
     }).join("");
-    tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => { if (!e.target.closest(".fav-btn") && !e.target.closest(".mini-ai-btn")) switchView("studio", tr.dataset.symbol); }));
+    tbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", (e) => {
+      if (e.target.closest(".fav-btn") || e.target.closest(".mini-ai-btn")) return;
+      if (e.target.closest(".mini-chart-btn")) { switchView("studio", tr.dataset.symbol); return; }
+      openQuickDrawer(tr.dataset.symbol);
+    }));
     tbody.querySelectorAll(".mini-ai-btn").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); switchView("studio", b.dataset.aiSym, true); }));
     tbody.querySelectorAll(".fav-btn").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -816,16 +822,321 @@
     });
   }
 
+  function renderTableSkeleton(tbody, rows = 8) {
+    if (!tbody) return;
+    tbody.innerHTML = Array.from({ length: rows }).map(() => `
+      <tr class="skel-row">
+        <td><span class="skel-bar" style="width:16px"></span></td>
+        <td><span class="skel-bar" style="width:110px"></span></td>
+        <td class="num"><span class="skel-bar" style="width:72px"></span></td>
+        <td class="num hide-sm"><span class="skel-bar" style="width:68px"></span></td>
+        <td class="num"><span class="skel-bar" style="width:52px"></span></td>
+        <td class="num hide-md"><span class="skel-bar" style="width:86px"></span></td>
+        <td class="hide-md"><span class="skel-bar" style="width:78px;height:18px"></span></td>
+        <td class="num"><span class="skel-bar" style="width:84px;height:20px"></span></td>
+      </tr>`).join("");
+  }
+
+  function parseSmartQuery(raw) {
+    const q = normTr(raw || "");
+    if (!q) return null;
+    let cat = null;
+    let catLabel = "";
+    if (/\b(coin|coinler|kripto|kriptolar)\b/.test(q)) { cat = "coin"; catLabel = "Coin"; }
+    else if (/\bbist\s*30\b/.test(q)) { cat = "bist30"; catLabel = "BIST 30"; }
+    else if (/\b(bist|hisse|hisseler|borsa)\b/.test(q)) { cat = "bist100"; catLabel = "BIST 100"; }
+    else if (/\b(altin|altinlar|gumus|maden|emtia)\b/.test(q)) { cat = "altin"; catLabel = "Altın & Maden"; }
+    else if (/\b(doviz|kur|kurlar|dolar|euro|fx)\b/.test(q)) { cat = "doviz"; catLabel = "Döviz"; }
+    else if (/\b(abd|amerika|nasdaq|wall street)\b/.test(q)) { cat = "yb_abd"; catLabel = "ABD"; }
+    else if (/\b(avrupa|almanya|ingiltere)\b/.test(q)) { cat = "yb_avrupa"; catLabel = "Avrupa"; }
+    else if (/\b(asya|japonya|kore|cin)\b/.test(q)) { cat = "yb_asya"; catLabel = "Asya"; }
+    else if (/\b(yabanci|yabancilar|kuresel|global)\b/.test(q)) { cat = "yabanci"; catLabel = "Yabancı"; }
+    else if (/\b(endeks|endeksler)\b/.test(q)) { cat = "endeks"; catLabel = "Endeks"; }
+
+    let dir = null;
+    let sortMode = null;
+    if (/\ben\s*cok\s*(yukselen|kazandiran|artan)\b/.test(q)) { dir = "up"; sortMode = "desc"; }
+    else if (/\ben\s*cok\s*(dusen|kaybettiren|azalan)\b/.test(q)) { dir = "down"; sortMode = "asc"; }
+    else if (/\b(yukselen|yukselis|pozitif|yesil|artan|kar|kazandiran)\b/.test(q)) { dir = "up"; }
+    else if (/\b(dusen|dusus|negatif|kirmizi|azalan|zarar|kaybettiren|eksi)\b/.test(q)) { dir = "down"; }
+
+    let minPct = null, maxPct = null;
+    // Örn: "%3 üstü", "3% üzeri", ">3", "%-2 altı", "<-2", "%2 altı"
+    const mOver = q.match(/(?:%\s*([+-]?\d+(?:[.,]\d+)?)|([+-]?\d+(?:[.,]\d+)?)\s*%)\s*(?:ustu|uzeri|fazla|yukari|buyuk|\+)/);
+    const mUnder = q.match(/(?:%\s*([+-]?\d+(?:[.,]\d+)?)|([+-]?\d+(?:[.,]\d+)?)\s*%)\s*(?:alti|asagi|az|kucuk|-)/);
+    const mSymGt = q.match(/(?:>|>=)\s*%?\s*([+-]?\d+(?:[.,]\d+)?)/);
+    const mSymLt = q.match(/(?:<|<=)\s*%?\s*([+-]?\d+(?:[.,]\d+)?)/);
+    if (mOver) minPct = parseFloat((mOver[1] || mOver[2]).replace(",", "."));
+    else if (mSymGt) minPct = parseFloat(mSymGt[1].replace(",", "."));
+    if (mUnder) maxPct = parseFloat((mUnder[1] || mUnder[2]).replace(",", "."));
+    else if (mSymLt) maxPct = parseFloat(mSymLt[1].replace(",", "."));
+
+    // Sadece doğal dil niyeti varsa aktif et (normal sembol aramalarını bozma!)
+    if (!dir && minPct === null && maxPct === null && !(cat && q.includes(" "))) return null;
+    if (!dir && minPct === null && maxPct === null && q.length <= 5) return null;
+
+    const tags = [];
+    if (catLabel) tags.push(catLabel);
+    if (minPct !== null) tags.push(`Değişim ≥ ${minPct > 0 ? "+" : ""}%${minPct}`);
+    else if (maxPct !== null) tags.push(`Değişim ≤ %${maxPct}`);
+    else if (dir === "up") tags.push("Yükselenler (> %0)");
+    else if (dir === "down") tags.push("Düşenler (< %0)");
+    if (sortMode === "desc") tags.push("En Yüksek→Düşük");
+    if (sortMode === "asc") tags.push("En Düşük→Yüksek");
+
+    return { cat, dir, minPct, maxPct, sortMode, label: tags.join(" · ") };
+  }
+
+  function applySmartQuery(list, smart) {
+    let out = list.filter((it) => {
+      if (smart.cat) {
+        const cats = it.categories || [];
+        if (it.primary_category !== smart.cat && !cats.includes(smart.cat)) return false;
+      }
+      const chg = Number(it.change_pct);
+      if (it.change_pct === null || Number.isNaN(chg)) return false;
+      if (smart.minPct !== null && chg < smart.minPct) return false;
+      if (smart.maxPct !== null && chg > smart.maxPct) return false;
+      if (smart.minPct === null && smart.maxPct === null) {
+        if (smart.dir === "up" && chg <= 0) return false;
+        if (smart.dir === "down" && chg >= 0) return false;
+      }
+      return true;
+    });
+    if (smart.sortMode === "desc" || smart.dir === "up" || smart.minPct !== null) {
+      out.sort((a, b) => Number(b.change_pct || 0) - Number(a.change_pct || 0));
+    } else if (smart.sortMode === "asc" || smart.dir === "down" || smart.maxPct !== null) {
+      out.sort((a, b) => Number(a.change_pct || 0) - Number(b.change_pct || 0));
+    }
+    return out;
+  }
+
+  function calcAssetAnalytics(it) {
+    const sp = Array.isArray(it.sparkline) ? it.sparkline.map(Number).filter((v) => Number.isFinite(v) && v > 0) : [];
+    let periodPct = null;
+    let volatility = null;
+    if (sp.length >= 2) {
+      periodPct = ((sp[sp.length - 1] - sp[0]) / sp[0]) * 100;
+      const rets = [];
+      for (let i = 1; i < sp.length; i++) rets.push(((sp[i] - sp[i - 1]) / sp[i - 1]) * 100);
+      const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+      const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / rets.length;
+      volatility = Math.sqrt(variance);
+    }
+    const lo = Number(it.day_low), hi = Number(it.day_high), pr = Number(it.price);
+    const hasRange = Number.isFinite(lo) && Number.isFinite(hi) && hi > lo && Number.isFinite(pr);
+    const rangePos = hasRange ? Math.max(0, Math.min(100, ((pr - lo) / (hi - lo)) * 100)) : 50;
+    const chg = Number(it.change_pct || 0);
+    // 0-100 basit trend gücü (günlük momentum %45 + dönem trendi %35 + gün içi konum %20)
+    let trend = 50 + chg * 5.2 + (periodPct != null ? periodPct * 2.1 : 0) + (hasRange ? (rangePos - 50) * 0.28 : 0);
+    trend = Math.max(5, Math.min(98, Math.round(trend)));
+    return { periodPct, volatility, hasRange, rangePos, trend };
+  }
+
+  function buildShortAiNote(it, stx) {
+    const name = displayShortSymbol(it);
+    const chg = Number(it.change_pct || 0);
+    const parts = [];
+    if (chg >= 2.5) parts.push(`${name} bugün güçlü alıcı ilgisiyle (${fmtPct(chg)}) pozitif ayrışıyor.`);
+    else if (chg > 0.2) parts.push(`${name} bugün ılımlı yukarı yönlü (${fmtPct(chg)}) seyrediyor.`);
+    else if (chg <= -2.5) parts.push(`${name} bugün belirgin satış baskısı (${fmtPct(chg)}) altında.`);
+    else if (chg < -0.2) parts.push(`${name} bugün hafif negatif (${fmtPct(chg)}) bölgede hareket ediyor.`);
+    else parts.push(`${name} bugün yatay ve dengeli bir görünüm sergiliyor.`);
+
+    if (stx.hasRange) {
+      if (stx.rangePos >= 78) parts.push("Fiyat gün içi zirveye yakın (momentum güçlü, kâr satışı ihtimaline dikkat).");
+      else if (stx.rangePos <= 22) parts.push("Fiyat gün içi dip bölgesinde (tepki arayışı veya zayıflık izlenmeli).");
+      else parts.push("Fiyat gün içi aralığın orta bandında dengeleniyor.");
+    }
+    if (stx.volatility != null) {
+      parts.push(stx.volatility >= 2.5 ? "Oynaklık yüksek; pozisyon boyutunu küçük tutmak güvenli olur." : "Oynaklık görece kontrollü.");
+    }
+    return parts.join(" ");
+  }
+
+  function bigSparkSvg(values, changePct) {
+    const sp = Array.isArray(values) ? values.map(Number).filter((v) => Number.isFinite(v)) : [];
+    if (sp.length < 2) return `<div style="color:var(--text-dim);font-size:12px;text-align:center;padding:24px 0">Trend grafiği için yeterli veri yok.</div>`;
+    const W = 340, H = 96, pad = 6;
+    const mn = Math.min(...sp), mx = Math.max(...sp), span = Math.max(1e-9, mx - mn);
+    const pts = sp.map((v, i) => {
+      const x = pad + (i / (sp.length - 1)) * (W - pad * 2);
+      const y = H - pad - ((v - mn) / span) * (H - pad * 2);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+    const up = Number(changePct || 0) >= 0;
+    const col = up ? "#0ecb81" : "#f6465d";
+    const fill = up ? "rgba(14,203,129,0.22)" : "rgba(246,70,93,0.22)";
+    const lastPt = pts[pts.length - 1].split(",");
+    const area = `M ${pad},${H - pad} L ${pts.join(" L ")} L ${W - pad},${H - pad} Z`;
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:96px;display:block">
+      <defs><linearGradient id="drSparkGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${fill}"/><stop offset="100%" stop-color="rgba(0,0,0,0)"/></linearGradient></defs>
+      <path d="${area}" fill="url(#drSparkGrad)"/>
+      <polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${lastPt[0]}" cy="${lastPt[1]}" r="3.6" fill="${col}"/>
+    </svg>`;
+  }
+
+  function closeQuickDrawer() {
+    state.drawerSymbol = null;
+    document.getElementById("quickPreviewDrawer")?.classList.add("hidden");
+    document.getElementById("quickPreviewBackdrop")?.classList.add("hidden");
+  }
+
+  function openQuickDrawer(symbol) {
+    const it = state.allAssets.find((x) => x.symbol === symbol);
+    if (!it) { switchView("studio", symbol); return; }
+    state.drawerSymbol = symbol;
+    const dr = document.getElementById("quickPreviewDrawer");
+    const bd = document.getElementById("quickPreviewBackdrop");
+    const head = document.getElementById("drawerHeadInfo");
+    const body = document.getElementById("drawerBody");
+    const favBtn = document.getElementById("drawerFavBtn");
+    if (!dr || !bd || !body) return;
+    const disp = displayShortSymbol(it);
+    const catLbl = CAT_LABELS[it.primary_category] || it.primary_category || "";
+    const isFav = state.favorites.has(it.symbol);
+    if (head) head.innerHTML = `<div class="drawer-sym">${esc(disp)} <span class="cat-dot">${esc(catLbl)}</span></div><div class="drawer-name">${esc(it.name)} ${disp !== it.symbol ? `· ${esc(it.symbol)}` : ""}</div>`;
+    if (favBtn) { favBtn.classList.toggle("active", isFav); favBtn.textContent = isFav ? "★" : "☆"; }
+    const stx = calcAssetAnalytics(it);
+    const tryTxt = it.currency === "TRY" ? `${fmtNum(it.price, "TRY")} ₺` : (it.price_try != null ? `${fmtNum(it.price_try, "TRY")} ₺` : "—");
+    const volTxt = fmtCompactVol(it.volume);
+    body.innerHTML = `
+      <div class="drawer-price-card">
+        <div class="drawer-price-main">${fmtPrice(it.price, it.currency)}</div>
+        <div class="drawer-price-sub">
+          <span>TL Karşılığı: <b style="color:#e2e8f0">${tryTxt}</b></span>
+          <span class="change-pill ${chgCls(it.change_pct)}">${fmtPct(it.change_pct)}</span>
+        </div>
+      </div>
+      ${stx.hasRange ? `<div class="drawer-range-box">
+        <div class="drawer-range-labels"><span>Dip: ${fmtNum(it.day_low, it.currency)}</span><span>Gün İçi %${stx.rangePos.toFixed(0)}</span><span>Zirve: ${fmtNum(it.day_high, it.currency)}</span></div>
+        <div class="drawer-range-track"><div class="drawer-range-dot" style="left:${stx.rangePos.toFixed(1)}%"></div></div>
+      </div>` : ""}
+      <div class="drawer-spark-box">
+        <div class="drawer-range-labels" style="margin-bottom:4px"><span>Mini Trend Grafiği</span><span>${stx.periodPct != null ? `Dönem: ${fmtPct(stx.periodPct)}` : ""}</span></div>
+        ${bigSparkSvg(it.sparkline, it.change_pct)}
+      </div>
+      <div class="drawer-metrics-grid">
+        <div class="drawer-metric"><span>Trend Gücü</span><strong style="color:${stx.trend >= 60 ? "#0ecb81" : stx.trend <= 40 ? "#f6465d" : "#fcd535"}">${stx.trend} / 100</strong></div>
+        <div class="drawer-metric"><span>Volatilite</span><strong>${stx.volatility != null ? `%${stx.volatility.toFixed(2)}` : "—"}</strong></div>
+        <div class="drawer-metric"><span>Önceki Kapanış</span><strong>${it.prev_close != null ? fmtPrice(it.prev_close, it.currency) : "—"}</strong></div>
+        <div class="drawer-metric"><span>Hacim</span><strong>${volTxt ? `${volTxt}` : "—"}</strong></div>
+      </div>
+      <div class="drawer-ai-box">
+        <div class="brief-tag" style="display:inline-block">✦ AI HIZLI ÖZET</div>
+        <p>${esc(buildShortAiNote(it, stx))}</p>
+      </div>`;
+    bd.classList.remove("hidden");
+    dr.classList.remove("hidden");
+  }
+
+  function populateCompareSelects(defA, defB) {
+    const selA = document.getElementById("cmpSelectA");
+    const selB = document.getElementById("cmpSelectB");
+    if (!selA || !selB || !state.allAssets.length) return;
+    const opts = [...state.allAssets]
+      .sort((a, b) => displayShortSymbol(a).localeCompare(displayShortSymbol(b), "tr"))
+      .map((a) => `<option value="${esc(a.symbol)}">${esc(displayShortSymbol(a))} — ${esc(a.name)}</option>`)
+      .join("");
+    selA.innerHTML = opts;
+    selB.innerHTML = opts;
+    const has = (s) => state.allAssets.some((x) => x.symbol === s);
+    selA.value = has(defA) ? defA : (has("BTC") ? "BTC" : state.allAssets[0].symbol);
+    selB.value = has(defB) ? defB : (has("GAU/TRY") ? "GAU/TRY" : (has("ASELS") ? "ASELS" : state.allAssets[Math.min(1, state.allAssets.length - 1)].symbol));
+  }
+
+  function renderAiCompare() {
+    const selA = document.getElementById("cmpSelectA");
+    const selB = document.getElementById("cmpSelectB");
+    const body = document.getElementById("cmpBody");
+    if (!selA || !selB || !body) return;
+    const a = state.allAssets.find((x) => x.symbol === selA.value);
+    const b = state.allAssets.find((x) => x.symbol === selB.value);
+    if (!a || !b) { body.innerHTML = `<div class="pos-empty-card">Karşılaştırılacak varlıklar yükleniyor…</div>`; return; }
+    const sa = calcAssetAnalytics(a);
+    const sb = calcAssetAnalytics(b);
+    const winA = sa.trend > sb.trend;
+    const winB = sb.trend > sa.trend;
+    const card = (it, stx, isWin) => {
+      const disp = displayShortSymbol(it);
+      const tryTxt = it.currency === "TRY" ? `${fmtNum(it.price, "TRY")} ₺` : (it.price_try != null ? `${fmtNum(it.price_try, "TRY")} ₺` : "—");
+      return `<div class="cmp-card ${isWin ? "is-winner" : ""}">
+        <div class="cmp-card-head">
+          <div>
+            <strong style="font-size:16px;color:#f8fafc">${esc(disp)}</strong>
+            <div style="font-size:11px;color:var(--text-muted)">${esc(it.name)}</div>
+          </div>
+          ${isWin ? `<span class="cmp-win-tag">Güçlü Trend</span>` : `<span class="cat-dot">${esc(CAT_LABELS[it.primary_category] || "")}</span>`}
+        </div>
+        <div class="cmp-stat-row"><span>Güncel Fiyat</span><strong>${fmtPrice(it.price, it.currency)}</strong></div>
+        <div class="cmp-stat-row"><span>TL Karşılığı</span><strong>${tryTxt}</strong></div>
+        <div class="cmp-stat-row"><span>Günlük Değişim</span><strong class="${chgCls(it.change_pct)}">${fmtPct(it.change_pct)}</strong></div>
+        <div class="cmp-stat-row"><span>Kısa Dönem (Trend)</span><strong class="${chgCls(stx.periodPct)}">${stx.periodPct != null ? fmtPct(stx.periodPct) : "—"}</strong></div>
+        <div class="cmp-stat-row"><span>Gün İçi Aralık</span><strong>${stx.hasRange ? `${fmtNum(it.day_low, it.currency)} – ${fmtNum(it.day_high, it.currency)}` : "—"}</strong></div>
+        <div class="cmp-stat-row"><span>Volatilite (Risk)</span><strong>${stx.volatility != null ? `%${stx.volatility.toFixed(2)}` : "—"}</strong></div>
+        <div class="cmp-stat-row"><span>Trend Gücü</span><strong style="color:${stx.trend >= 60 ? "#0ecb81" : stx.trend <= 40 ? "#f6465d" : "#fcd535"}">${stx.trend} / 100</strong></div>
+      </div>`;
+    };
+    const nA = displayShortSymbol(a), nB = displayShortSymbol(b);
+    const momLine = sa.trend === sb.trend
+      ? `<b>${esc(nA)}</b> ve <b>${esc(nB)}</b> şu an benzer trend gücüne (${sa.trend}/100) sahip.`
+      : `Trend gücü bakımından <b>${esc(winA ? nA : nB)}</b> (${Math.max(sa.trend, sb.trend)}/100), <b>${esc(winA ? nB : nA)}</b> (${Math.min(sa.trend, sb.trend)}/100) karşısında daha güçlü bir momentum sergiliyor.`;
+    let volLine = "İki varlığın da kısa dönem oynaklığı dengeli görünüyor.";
+    if (sa.volatility != null && sb.volatility != null) {
+      const moreVol = sa.volatility > sb.volatility ? nA : nB;
+      const lessVol = sa.volatility > sb.volatility ? nB : nA;
+      volLine = `Risk / oynaklık tarafında <b>${esc(moreVol)}</b> daha dalgalı (%${Math.max(sa.volatility, sb.volatility).toFixed(2)}), <b>${esc(lessVol)}</b> ise daha sakin (%${Math.min(sa.volatility, sb.volatility).toFixed(2)}) hareket ediyor.`;
+    }
+    const chgDiff = Number(a.change_pct || 0) - Number(b.change_pct || 0);
+    const dayLine = Math.abs(chgDiff) < 0.2
+      ? `Günlük performansta ikisi neredeyse başa baş.`
+      : `Bugün <b>${esc(chgDiff > 0 ? nA : nB)}</b>, rakibine göre <b>%${Math.abs(chgDiff).toFixed(2)} puan</b> daha iyi günlük performans gösterdi.`;
+    body.innerHTML = `<div class="cmp-grid">${card(a, sa, winA)}${card(b, sb, winB)}</div>
+      <div class="cmp-ai-summary">
+        <span class="brief-tag">✦ AI KARŞILAŞTIRMA YORUMU</span>
+        <p>${momLine} ${dayLine} ${volLine}</p>
+      </div>`;
+  }
+
+  function openAiCompareModal(symA = null, symB = null) {
+    const modal = document.getElementById("aiCompareModal");
+    if (!modal) return;
+    const isBist = state.category === "bist30" || state.category === "bist100";
+    const defA = symA || (isBist ? "AKBNK" : "BTC");
+    const defB = symB || (isBist ? "ASELS" : "GAU/TRY");
+    populateCompareSelects(defA, defB);
+    renderAiCompare();
+    modal.classList.remove("hidden");
+  }
+
   async function fetchAssets(reuseAllAssets = false) {
+    const qTrim = state.query.trim();
+    const smart = parseSmartQuery(qTrim);
+    if (smart && state.allAssets.length > 0 && state.category !== "funds") {
+      let items = applySmartQuery(state.allAssets, smart);
+      if (state.category === "fav") items = items.filter((it) => state.favorites.has(it.symbol));
+      const isHeat = state.marketMode === "heatmap";
+      if (el.marketTableCard) el.marketTableCard.classList.toggle("hidden", isHeat);
+      if (el.unifiedFundsCard) el.unifiedFundsCard.classList.add("hidden");
+      if (el.marketHeatmapCard) el.marketHeatmapCard.classList.toggle("hidden", !isHeat);
+      if (el.resultCountText) el.resultCountText.textContent = `✦ ${smart.label} · ${items.length} sonuç`;
+      if (isHeat) renderMarketHeatmap(items);
+      else renderAssetRows(el.marketTbody, items, `"${qTrim}" filtresine uyan varlık bulunamadı`);
+      return;
+    }
+
     const reqCat = state.category === "fav"
       ? "all"
       : (state.category === "yabanci" ? (state.fSubCat || "yabanci") : state.category);
-    const qTrim = state.query.trim();
     const p = new URLSearchParams({ category: reqCat, q: state.category === "fav" ? "" : state.query, sort: state.sortBy, dir: state.sortDir });
 
     let items = [];
     let fundItems = [];
     const canReuseAssets = reuseAllAssets && reqCat === "all" && !qTrim && state.sortBy === "default" && state.allAssets.length > 0;
+    if (!canReuseAssets && state.marketMode === "table" && state.category !== "funds") {
+      renderTableSkeleton(el.marketTbody, 8);
+    }
 
     if (state.category === "all" || state.category === "fav") {
       const canReuseFunds = !qTrim && Array.isArray(state.allFundsCache) && state.allFundsCacheVer === state.fundsVersion;
@@ -2843,6 +3154,88 @@
     }));
   }
 
+  // Tablo Yoğunluk Seçici (Rahat / Kompakt)
+  const densBox = document.getElementById("marketDensityMode");
+  function applyTableDensity() {
+    if (el.marketTableCard) el.marketTableCard.classList.toggle("table-compact", state.tableDensity === "compact");
+    if (densBox) {
+      densBox.querySelectorAll("[data-mdens]").forEach((b) => b.classList.toggle("active", b.dataset.mdens === state.tableDensity));
+    }
+  }
+  applyTableDensity();
+  if (densBox) {
+    densBox.querySelectorAll("[data-mdens]").forEach((b) => b.addEventListener("click", () => {
+      state.tableDensity = b.dataset.mdens;
+      try { localStorage.setItem("piyasa_density_v1", state.tableDensity); } catch {}
+      applyTableDensity();
+    }));
+  }
+
+  // Akıllı Arama hızlı komut çipleri
+  const smartRow = document.getElementById("smartChipsRow");
+  if (smartRow) {
+    smartRow.querySelectorAll("[data-smart-q]").forEach((b) => b.addEventListener("click", () => {
+      const q = b.dataset.smartQ;
+      state.query = q;
+      el.searchInput.value = q;
+      el.clearSearchBtn.classList.remove("hidden");
+      if (state.category === "funds") { state.category = "all"; renderFilterBars(); syncMarketFundsMode(); }
+      fetchAssets();
+    }));
+  }
+
+  // AI Karşılaştırma Modalı olayları
+  ["openAiCompareBtn", "openAiCompareBtn2"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (btn) btn.addEventListener("click", () => openAiCompareModal());
+  });
+  const cmpModal = document.getElementById("aiCompareModal");
+  if (cmpModal) {
+    cmpModal.addEventListener("click", (e) => {
+      if (e.target === cmpModal || e.target.closest('[data-close="aiCompareModal"]')) cmpModal.classList.add("hidden");
+    });
+    document.getElementById("cmpSelectA")?.addEventListener("change", renderAiCompare);
+    document.getElementById("cmpSelectB")?.addEventListener("change", renderAiCompare);
+    document.getElementById("cmpSwapBtn")?.addEventListener("click", () => {
+      const sA = document.getElementById("cmpSelectA"), sB = document.getElementById("cmpSelectB");
+      if (sA && sB) { const tmp = sA.value; sA.value = sB.value; sB.value = tmp; renderAiCompare(); }
+    });
+  }
+
+  // Sağ Önizleme Çekmecesi (Drawer) olayları
+  document.getElementById("quickPreviewBackdrop")?.addEventListener("click", closeQuickDrawer);
+  document.getElementById("drawerCloseBtn")?.addEventListener("click", closeQuickDrawer);
+  document.getElementById("drawerFavBtn")?.addEventListener("click", () => {
+    if (!state.drawerSymbol) return;
+    const s = state.drawerSymbol;
+    const adding = !state.favorites.has(s);
+    if (adding) state.favorites.add(s); else state.favorites.delete(s);
+    saveFavorites();
+    renderFilterBars();
+    const fb = document.getElementById("drawerFavBtn");
+    if (fb) { fb.classList.toggle("active", adding); fb.textContent = adding ? "★" : "☆"; }
+    showToast(adding ? `${s} favorilere eklendi.` : `${s} favorilerden çıkarıldı.`);
+    fetchAssets(true);
+  });
+  document.getElementById("drawerFullChartBtn")?.addEventListener("click", () => {
+    if (!state.drawerSymbol) return;
+    const s = state.drawerSymbol;
+    closeQuickDrawer();
+    switchView("studio", s);
+  });
+  document.getElementById("drawerAiBtn")?.addEventListener("click", () => {
+    if (!state.drawerSymbol) return;
+    const s = state.drawerSymbol;
+    closeQuickDrawer();
+    switchView("studio", s, true);
+  });
+  document.getElementById("drawerCompareBtn")?.addEventListener("click", () => {
+    if (!state.drawerSymbol) return;
+    const s = state.drawerSymbol;
+    closeQuickDrawer();
+    openAiCompareModal(s, s === "BTC" ? "GAU/TRY" : "BTC");
+  });
+
   if (el.calRegionChips) {
     el.calRegionChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => {
       el.calRegionChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active"));
@@ -3888,9 +4281,24 @@
   if (tvsInput) {
     tvsInput.addEventListener("input", renderTvsResults);
     tvsInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && tvsLastItems.length) {
-        e.preventDefault();
-        activateTvsItem(tvsLastItems[0].kind, tvsLastItems[0].symbol);
+      if (e.key === "Enter") {
+        const raw = tvsInput.value.trim();
+        const smart = parseSmartQuery(raw);
+        if (smart) {
+          e.preventDefault();
+          closeTvsModal();
+          state.query = raw;
+          if (el.searchInput) el.searchInput.value = raw;
+          if (el.clearSearchBtn) el.clearSearchBtn.classList.remove("hidden");
+          if (state.category === "funds") { state.category = "all"; renderFilterBars(); syncMarketFundsMode(); }
+          fetchAssets();
+          showToast(`Akıllı filtre uygulandı: ${smart.label}`);
+          return;
+        }
+        if (tvsLastItems.length) {
+          e.preventDefault();
+          activateTvsItem(tvsLastItems[0].kind, tvsLastItems[0].symbol);
+        }
       }
     });
   }
@@ -3925,6 +4333,8 @@
     }
     if (e.key === "Escape") {
       if (tvsModal && !tvsModal.classList.contains("hidden")) { closeTvsModal(); return; }
+      closeQuickDrawer();
+      document.getElementById("aiCompareModal")?.classList.add("hidden");
       el.verifyModal.classList.add("hidden");
       el.mobileModal.classList.add("hidden");
       if (dhModal) dhModal.classList.add("hidden");

@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=70" />
+  <link rel="stylesheet" href="/styles.css?v=71" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -77,14 +77,27 @@
           <div class="search-box search-box-hero">
             <span class="search-icon" aria-hidden="true">⌕</span>
             <span class="scope-badge" id="scopeBadge">Tümü</span>
-            <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Hisse, coin veya fon ara (örn: THYAO, BTC, MAC, AFT)…" />
+            <input type="text" id="searchInput" autocomplete="off" spellcheck="false" placeholder="Ara veya yaz: yükselen coinler, düşen bist, %3 üstü, pozitif altın…" />
             <button class="clear-btn hidden" id="clearSearchBtn" type="button">✕</button>
           </div>
           <div class="mkt-mode-switch" id="marketViewMode" role="group" aria-label="Görünüm modu">
             <button type="button" class="mkt-mode-btn active" data-mmode="table" title="Tablo görünümü">≡ Tablo</button>
             <button type="button" class="mkt-mode-btn" data-mmode="heatmap" title="TradingView tarzı ısı haritası">▦ Isı Haritası</button>
           </div>
+          <div class="mkt-mode-switch" id="marketDensityMode" role="group" aria-label="Tablo yoğunluğu">
+            <button type="button" class="mkt-mode-btn active" data-mdens="cozy" title="Rahat satır aralığı">Rahat</button>
+            <button type="button" class="mkt-mode-btn" data-mdens="compact" title="Kompakt satır aralığı">Kompakt</button>
+          </div>
+          <button type="button" class="ghost-btn ai-cmp-open-btn" id="openAiCompareBtn" title="İki varlığı AI ile yan yana karşılaştır">⇄ Karşılaştır</button>
           <span class="result-meta" id="resultCountText">—</span>
+        </div>
+        <div class="smart-chips-row" id="smartChipsRow" aria-label="Akıllı filtre örnekleri">
+          <span class="smart-chips-label">✦ Akıllı Arama:</span>
+          <button type="button" class="smart-chip" data-smart-q="yükselen coinler">Yükselen coinler</button>
+          <button type="button" class="smart-chip" data-smart-q="düşen bist">Düşen BIST</button>
+          <button type="button" class="smart-chip" data-smart-q="%3 üstü">%3 üstü</button>
+          <button type="button" class="smart-chip" data-smart-q="pozitif altın">Pozitif altın</button>
+          <button type="button" class="smart-chip" data-smart-q="en çok yükselen">En çok yükselen</button>
         </div>
         <div class="filter-bar" id="filterBar"></div>
         <div class="filter-bar hidden" id="marketForeignSubBar" style="margin-top:6px">
@@ -226,7 +239,10 @@
           <h2>Sabah Analizi</h2>
           <p id="analysisMetaText">Her sabah 09:00'da otomatik güncellenir · Teknik gösterge referansıdır (yatırım tavsiyesi değildir).</p>
         </div>
-        <div class="chip-stats" id="analysisStats"></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn-solid" id="openAiCompareBtn2" style="padding:6px 13px;font-size:12px">⇄ AI Karşılaştır</button>
+          <div class="chip-stats" id="analysisStats"></div>
+        </div>
       </div>
 
       <div class="kpi-row-4" id="backtestStrip"></div>
@@ -1455,6 +1471,49 @@
     </div>
   </div>
 
+  <!-- AI Karşılaştırma Modu (Side-by-Side) Modalı -->
+  <div class="modal-backdrop hidden" id="aiCompareModal" role="dialog" aria-modal="true" aria-label="AI Karşılaştırma Modu">
+    <div class="modal-panel cmp-modal-panel">
+      <div class="modal-head">
+        <div>
+          <h3>⇄ AI Varlık Karşılaştırma</h3>
+          <p>İki varlığı günlük/haftalık performans, gün içi aralık, volatilite ve trend gücüyle yan yana karşılaştır</p>
+        </div>
+        <button type="button" class="modal-close" data-close="aiCompareModal">✕</button>
+      </div>
+      <div class="cmp-selectors">
+        <div class="cmp-sel-box">
+          <label for="cmpSelectA">Varlık A</label>
+          <select id="cmpSelectA" class="tv-select"></select>
+        </div>
+        <button type="button" class="ghost-btn cmp-swap-btn" id="cmpSwapBtn" title="Varlıkları yer değiştir">⇄</button>
+        <div class="cmp-sel-box">
+          <label for="cmpSelectB">Varlık B</label>
+          <select id="cmpSelectB" class="tv-select"></select>
+        </div>
+      </div>
+      <div id="cmpBody" class="cmp-body"></div>
+    </div>
+  </div>
+
+  <!-- Sağdan Açılan Hızlı Önizleme Paneli (Drawer) -->
+  <div class="drawer-backdrop hidden" id="quickPreviewBackdrop"></div>
+  <aside class="preview-drawer hidden" id="quickPreviewDrawer" aria-label="Hızlı Varlık Önizleme">
+    <div class="drawer-head">
+      <div id="drawerHeadInfo">—</div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button type="button" class="fav-btn drawer-fav" id="drawerFavBtn" title="Favoriye ekle / çıkar">☆</button>
+        <button type="button" class="modal-close" id="drawerCloseBtn" aria-label="Kapat">✕</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot">
+      <button type="button" class="ghost-btn" id="drawerCompareBtn">⇄ Karşılaştır</button>
+      <button type="button" class="ghost-btn drawer-ai-btn" id="drawerAiBtn">✦ AI Analiz</button>
+      <button type="button" class="btn-solid" id="drawerFullChartBtn">Tam Grafiğe Git →</button>
+    </div>
+  </aside>
+
   <!-- Veri Sağlığı Modal -->
   <div class="modal-backdrop hidden" id="dataHealthModal" role="dialog" aria-modal="true">
     <div class="modal-panel" style="max-width:640px">
@@ -1522,7 +1581,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=70"></script>
-  <script src="/app.js?v=70"></script>
+  <script src="/chart_studio.js?v=71"></script>
+  <script src="/app.js?v=71"></script>
 </body>
 </html>
