@@ -1522,8 +1522,7 @@
 
       const paperBtn = document.getElementById("aiSendToPaperBtn");
       if (paperBtn) {
-        const isCoin = st.asset && (st.asset.primary_category === "coin" || (st.asset.categories || []).includes("coin"));
-        paperBtn.classList.toggle("hidden", !isCoin);
+        paperBtn.classList.toggle("hidden", !(st.asset && st.asset.symbol));
       }
 
       lvls.innerHTML = [

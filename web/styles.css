@@ -902,6 +902,39 @@ html, body {
   transition: all 0.12s;
 }
 .mini-chart-btn:hover, .ghost-btn:hover { border-color: var(--accent); color: #fff; background: var(--accent-soft); }
+.mini-trade-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(240, 185, 11, 0.13);
+  border: 1px solid rgba(240, 185, 11, 0.42);
+  color: #fcd535;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.12s;
+}
+.mini-trade-btn:hover { background: rgba(240, 185, 11, 0.24); border-color: #f0b90b; color: #fff; }
+.anal-actions { display: inline-flex; align-items: center; gap: 5px; justify-content: flex-end; }
+.anal-sig-stack { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.anal-verdict-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.25px;
+  white-space: nowrap;
+}
+.anal-verdict-pill.is-buy { background: rgba(14, 203, 129, 0.16); color: #0ecb81; border: 1px solid rgba(14, 203, 129, 0.38); }
+.anal-verdict-pill.is-wait { background: rgba(240, 185, 11, 0.14); color: #fcd535; border: 1px solid rgba(240, 185, 11, 0.35); }
+.anal-verdict-pill.is-avoid { background: rgba(246, 70, 93, 0.15); color: #ff7b8a; border: 1px solid rgba(246, 70, 93, 0.36); }
 .ghost-btn.danger:hover { color: #ff8a80; border-color: var(--red); background: var(--red-soft); }
 
 .btn-solid {

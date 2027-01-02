@@ -16,6 +16,7 @@ from db import (
     get_latest_coin_scan,
     get_latest_price_value,
     get_latest_prices_map,
+    query_analysis,
     run_queries,
 )
 from fetcher import _get_cached_usd_try, get_live_crypto_price, get_live_crypto_prices
@@ -28,6 +29,7 @@ _STOP_COOLDOWN_SEC = 1800.0
 DEFAULT_CONFIG = {
     "enabled": False,
     "timeframe": "1h",
+    "bot_scope": "all",
     "initial_cash": 100000.0,
     "cash": 100000.0,
     "order_size_usd": 15000.0,  # TL cinsinden işlem tutarı (geriye dönük sütun adı korunur)
@@ -390,6 +392,8 @@ def ensure_paper_account(owner: str) -> dict:
     d["time_stop_min"] = int(d.get("time_stop_min", 60) or 0)
     d["dca_enabled"] = bool(d.get("dca_enabled", 1))
     d["notify_opportunities"] = bool(d.get("notify_opportunities", 1))
+    raw_scope = str(d.get("bot_scope") or "all").lower().strip()
+    d["bot_scope"] = raw_scope if raw_scope in ("all", "coin") else "all"
     d["currency"] = "TRY"
     d["order_size_try"] = float(d["order_size_usd"])
     return d
@@ -403,6 +407,8 @@ def update_paper_config(owner: str, updates: dict) -> dict:
         smart_entry = bool(updates.get("smart_entry_filter", acc.get("smart_entry_filter", True)))
         dca_enabled = bool(updates.get("dca_enabled", acc.get("dca_enabled", True)))
         notify_opp = bool(updates.get("notify_opportunities", acc.get("notify_opportunities", True)))
+        raw_scope = str(updates.get("bot_scope", acc.get("bot_scope", "all"))).lower().strip()
+        bot_scope = raw_scope if raw_scope in ("all", "coin") else "all"
         raw_tstop = updates.get("time_stop_min", acc.get("time_stop_min", 60))
         try:
             time_stop_min = max(0, min(1440, int(float(raw_tstop))))
@@ -427,7 +433,7 @@ def update_paper_config(owner: str, updates: dict) -> dict:
                 """
                 UPDATE paper_accounts
                 SET enabled = ?, auto_orders_enabled = ?, smart_entry_filter = ?, time_stop_min = ?,
-                    dca_enabled = ?, notify_opportunities = ?, timeframe = ?, order_size_usd = ?,
+                    dca_enabled = ?, notify_opportunities = ?, bot_scope = ?, timeframe = ?, order_size_usd = ?,
                     max_positions = ?, stop_loss_pct = ?, take_profit_pct = ?, commission_pct = ?,
                     daily_loss_limit_pct = ?, breakeven_trigger_pct = ?, trailing_stop_pct = ?,
                     updated_at = ?
@@ -440,6 +446,7 @@ def update_paper_config(owner: str, updates: dict) -> dict:
                     time_stop_min,
                     1 if dca_enabled else 0,
                     1 if notify_opp else 0,
+                    bot_scope,
                     tf,
                     order_size,
                     max_pos,
@@ -981,7 +988,9 @@ def place_paper_order(
     }
     lbl = label_map[(sd, otype)]
     detail = f"{amt:,.0f} ₺" if sd == "BUY" else f"%{pct:.0f}"
-    return True, f"{sym} için {lbl} emri kaydedildi (Hedef: ${tprice:,.4f} · {detail}). Fiyat ulaşınca otomatik işlenecek."
+    _, curr = _get_asset_fx_to_try(sym)
+    t_lbl = _fmt_native(tprice, curr)
+    return True, f"{sym} için {lbl} emri kaydedildi (Hedef: {t_lbl} · {detail}). Fiyat ulaşınca otomatik işlenecek."
 
 
 def cancel_paper_order(owner: str, order_id: int) -> tuple[bool, str]:
@@ -1157,6 +1166,8 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                 raw_note = str(order["note"] or "")
                 is_oto_tp1 = raw_note.startswith("[OTO:TP1]")
                 clean_note = raw_note.split("]", 1)[1].strip() if raw_note.startswith("[OTO:") and "]" in raw_note else ""
+                _, curr = _get_asset_fx_to_try(sym)
+                target_lbl = _fmt_native(target, curr)
 
                 if sd == "BUY":
                     lbl = clean_note or ("Limit Alım Emri" if otype == "LIMIT" else "Stop Alım Emri")
@@ -1168,7 +1179,7 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                         sym,
                         live_usd,
                         float(order["amount_try"] or acc["order_size_usd"]),
-                        f"{lbl} (${target:,.4f})",
+                        f"{lbl} ({target_lbl})",
                         stop_override_usd=sp,
                         target_override_usd=tp,
                         allow_add=True,
@@ -1193,7 +1204,7 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
                             ("Tetiklendi ancak açık pozisyon bulunamadı.", order["id"]),
                         )
                         continue
-                    pnl = _execute_sell(conn, acc, pos, live_usd, f"{lbl} (${target:,.4f})", sell_pct=float(order["sell_pct"] or 100.0))
+                    pnl = _execute_sell(conn, acc, pos, live_usd, f"{lbl} ({target_lbl})", sell_pct=float(order["sell_pct"] or 100.0))
                     if pnl is not None:
                         executed.append({"id": order["id"], "owner": own_u, "symbol": sym, "side": "SELL", "price": live_usd, "pnl_try": round(pnl, 2)})
                         # 1. Kademe Kâr Al (%50) gerçekleşince kalan yarının stopunu hemen KÂR KİLİDİNE çek!
@@ -1245,6 +1256,90 @@ def check_paper_orders(owner: str | None = None) -> list[dict]:
     return executed
 
 
+def _get_bot_scan_candidates(tf: str, bot_scope: str = "all") -> list[dict]:
+    """
+    Bot kapsamına göre aday listesi üretir:
+      - 'coin': yalnızca 40 Binance kripto taraması (1h / 1d)
+      - 'all':  kripto taraması + BIST, Yabancı Hisse, Altın, Döviz günlük teknik analizi
+    """
+    scope = str(bot_scope or "all").lower().strip()
+    out: list[dict] = []
+    seen: set[str] = set()
+
+    coin_items = get_latest_coin_scan(action_filter="all", timeframe=tf).get("items", []) or []
+    for item in coin_items:
+        sym = str(item.get("symbol") or "").upper().strip()
+        if not sym or sym in seen:
+            continue
+        seen.add(sym)
+        row = dict(item)
+        row["symbol"] = sym
+        row["category"] = "coin"
+        row["currency"] = "USD"
+        row["timeframe"] = str(row.get("timeframe") or tf)
+        out.append(row)
+
+    if scope != "all":
+        return out
+
+    try:
+        da_items = query_analysis(category="all", signal_filter="all", sort_by="score", sort_dir="desc").get("items", []) or []
+    except Exception:
+        da_items = []
+
+    for a in da_items:
+        sym = str(a.get("symbol") or "").upper().strip()
+        if not sym or sym in seen:
+            continue
+        acat = str(a.get("primary_category") or "").lower()
+        curr = str(a.get("currency") or "TRY").upper()
+        if acat == "coin" or curr == "PTS":
+            continue
+        price = float(a.get("price") or 0.0)
+        if price <= 0:
+            continue
+        sc = float(a.get("score") or 50.0)
+        rsi = float(a["rsi14"]) if a.get("rsi14") is not None else None
+        sma20 = float(a["sma20"]) if a.get("sma20") is not None else None
+        sig_key = str(a.get("signal_key") or "").lower()
+
+        if sc >= 68.0 and (rsi is None or rsi < 66.0) and (sma20 is None or price >= sma20 * 0.992):
+            action = "buy"
+        elif sc >= 58.0 and (rsi is None or rsi < 66.0):
+            action = "buy_watch"
+        elif sc <= 34.0 or (sig_key == "caution" and sc <= 38.0):
+            action = "sell"
+        else:
+            action = "wait"
+
+        stop_ref = float(a["stop_ref"]) if a.get("stop_ref") and float(a["stop_ref"]) > 0 else None
+        if stop_ref is not None and stop_ref >= price:
+            stop_ref = None
+        res_hi = a.get("resistance_high") or a.get("resistance_low")
+        target_p = float(res_hi) if res_hi and float(res_hi) > price else None
+
+        seen.add(sym)
+        out.append({
+            "symbol": sym,
+            "name": a.get("name") or sym,
+            "category": "yabanci" if acat.startswith("yb_") else acat,
+            "currency": curr,
+            "timeframe": "1d",
+            "price": price,
+            "action": action,
+            "score": sc,
+            "rsi14": rsi,
+            "ema20": sma20,
+            "supertrend_dir": 1 if sc >= 55.0 else -1,
+            "macd_hist": 1.0 if sc >= 55.0 else -1.0,
+            "stop_price": stop_ref,
+            "target_price": target_p,
+            "reasons": a.get("summary_tr") or a.get("signal") or "",
+        })
+
+    return out
+
+
 def sync_auto_paper_orders(
     owner: str,
     conn=None,
@@ -1260,7 +1355,7 @@ def sync_auto_paper_orders(
          - [OTO:TP2] 2. Kademe Ana Hedef (kalan %100'ü ana hedefte kârla kapat)
          - [OTO:SL]  Kâr Kilidi / İz Süren Stop (+%1 kârdan itibaren zarara dönmesini engelleyerek yukarı taşınır)
       2. Otomatik bot açıksa ve boş nakit/slot varsa:
-         - [OTO:DIP] Güçlü sinyalli coinlerde geri çekilmeye (-%1.5 .. -%3) otomatik Limit Alım emri hazırlar
+         - [OTO:DIP] Güçlü sinyalli varlıklarda geri çekilmeye (-%1.5 .. -%3) otomatik Limit Alım emri hazırlar
            ve sinyali bozulan/uzaklaşan eski dip emirlerini iptal eder.
       3. Kullanıcının kendi manuel emirlerine ASLA dokunmaz.
     """
@@ -1279,6 +1374,8 @@ def sync_auto_paper_orders(
                 acc = dict(arow)
                 acc["enabled"] = bool(acc["enabled"])
                 acc["auto_orders_enabled"] = bool(acc.get("auto_orders_enabled", 1))
+                raw_scope = str(acc.get("bot_scope") or "all").lower().strip()
+                acc["bot_scope"] = raw_scope if raw_scope in ("all", "coin") else "all"
                 acc["currency"] = "TRY"
                 acc["order_size_try"] = float(acc["order_size_usd"])
         if not acc.get("auto_orders_enabled", True):
@@ -1298,8 +1395,9 @@ def sync_auto_paper_orders(
 
             pos_map = {str(p["symbol"]).upper().strip(): p for p in positions}
             tf = acc["timeframe"]
+            bot_scope = str(acc.get("bot_scope") or "all").lower()
             if scan_all is None and acc["enabled"]:
-                scan_all = get_latest_coin_scan(action_filter="all", timeframe=tf).get("items", [])
+                scan_all = _get_bot_scan_candidates(tf, bot_scope)
             scan_all = scan_all or []
             sig_map = {str(x["symbol"]).upper().strip(): x for x in scan_all}
 
@@ -1673,8 +1771,9 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
             return {"skipped": True, "reason": "Bot kapalı"}
 
         tf = acc["timeframe"]
-        scan_all = get_latest_coin_scan(action_filter="all", timeframe=tf).get("items", [])
-        sig_map = {x["symbol"]: x for x in scan_all}
+        bot_scope = str(acc.get("bot_scope") or "all").lower()
+        scan_all = _get_bot_scan_candidates(tf, bot_scope)
+        sig_map = {str(x["symbol"]).upper().strip(): x for x in scan_all}
         today_prefix = _now_iso()[:10]
         opened = []
         closed = []
@@ -1713,7 +1812,8 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                     if new_stop > cur_stop + 1e-12:
                         raised_stops += 1
 
-                sig = sig_map.get(sym)
+                sig = sig_map.get(sym.upper())
+                sig_tf = str((sig or {}).get("timeframe") or tf)
                 sell_reason = None
                 is_loss_stop = False
                 if new_stop > 0 and price_usd <= new_stop:
@@ -1729,7 +1829,7 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                 elif pos["target_price"] and price_usd >= float(pos["target_price"]):
                     sell_reason = "Take-Profit"
                 elif sig and sig.get("action") == "sell":
-                    sell_reason = f"SATILIR sinyali ({tf})"
+                    sell_reason = f"SATILIR sinyali ({sig_tf})"
                 else:
                     tstop_hit, elapsed_min = _is_time_stopped(pos, acc, price_usd)
                     if tstop_hit:
@@ -1743,10 +1843,12 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                         if is_loss_stop:
                             _RECENT_STOP_COOLDOWN[(acc["owner"], sym.upper())] = time.time() + _STOP_COOLDOWN_SEC
                         if notify_on:
+                            _, sym_curr = _get_asset_fx_to_try(sym)
+                            px_lbl = _fmt_native(price_usd, sym_curr)
                             sign_txt = f"+{pnl_try:,.0f} ₺" if pnl_try >= 0 else f"{pnl_try:,.0f} ₺"
                             push_custom_alert(
                                 title=f"Bot Satış: {sym}",
-                                message=f"{sell_reason} · ${price_usd:,.4g} · Net: {sign_txt}",
+                                message=f"{sell_reason} · {px_lbl} · Net: {sign_txt}",
                                 symbol=sym,
                                 price=price_usd,
                                 kind="bot",
@@ -1756,9 +1858,11 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                     if _try_smart_dca_add(conn, acc, pos, sig, price_usd):
                         dca_added.append({"symbol": sym, "price_usd": round(price_usd, 6)})
                         if notify_on:
+                            _, sym_curr = _get_asset_fx_to_try(sym)
+                            px_lbl = _fmt_native(price_usd, sym_curr)
                             push_custom_alert(
                                 title=f"2. Kademe Destek Alımı: {sym}",
-                                message=f"Destek bölgesinde ortalama düşürüldü · ${price_usd:,.4g}",
+                                message=f"Destek bölgesinde ortalama düşürüldü · {px_lbl}",
                                 symbol=sym,
                                 price=price_usd,
                                 kind="bot",
@@ -1806,7 +1910,8 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                             continue
                     # 2 parçalı alım açıksa ilk girişte bütçenin %60'ını kullan, %40 destek rezervi kalsın
                     entry_try = float(acc["order_size_usd"]) * (0.60 if use_dca else 1.0)
-                    entry_reason = f"ALINIR sinyali ({tf} · 1. Kademe %60)" if use_dca else f"ALINIR sinyali ({tf})"
+                    cand_tf = str(cand.get("timeframe") or tf)
+                    entry_reason = f"ALINIR sinyali ({cand_tf} · 1. Kademe %60)" if use_dca else f"ALINIR sinyali ({cand_tf})"
                     ok = _execute_buy(
                         conn,
                         acc,
@@ -1823,9 +1928,11 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                         open_cnt += 1
                         opened.append({"symbol": sym, "price_usd": round(float(price_usd), 6), "score": cand.get("score")})
                         if notify_on:
+                            cand_curr = cand.get("currency") or _get_asset_fx_to_try(sym)[1]
+                            px_lbl = _fmt_native(float(price_usd), cand_curr)
                             push_custom_alert(
                                 title=f"Bot Alım: {sym}",
-                                message=f"Skor {float(cand.get('score') or 0):.0f} · ${float(price_usd):,.4g} · {entry_try:,.0f} ₺",
+                                message=f"Skor {float(cand.get('score') or 0):.0f} · {px_lbl} · {entry_try:,.0f} ₺",
                                 symbol=sym,
                                 price=float(price_usd),
                                 kind="bot",
@@ -1862,12 +1969,13 @@ def run_paper_cycle(owner: str, force: bool = False) -> dict:
                     "SELECT COUNT(*) FROM paper_positions WHERE owner = ?",
                     (acc["owner"],),
                 ).fetchone()[0]
+                scope_lbl = "TÜM" if bot_scope == "all" else "COİN"
                 if float(acc["cash"]) < 250.0 and cur_open_cnt > 0:
-                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — nakit tükendi, açık pozisyon takip ediliyor")
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}·{scope_lbl}) — nakit tükendi, açık pozisyon takip ediliyor")
                 elif cur_open_cnt >= int(acc["max_positions"]):
-                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — maks. pozisyon dolu, açık pozisyonlar takip ediliyor")
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}·{scope_lbl}) — maks. pozisyon dolu, açık pozisyonlar takip ediliyor")
                 else:
-                    note_parts.append(f"Kontrol edildi ({tf.upper()}) — şu an yeni ALINIR coin yok")
+                    note_parts.append(f"Kontrol edildi ({tf.upper()}·{scope_lbl}) — şu an yeni ALINIR fırsat yok")
             note = " · ".join(note_parts)
             conn.execute(
                 "UPDATE paper_accounts SET last_run_at = ?, last_note = ?, updated_at = ? WHERE owner = ?",

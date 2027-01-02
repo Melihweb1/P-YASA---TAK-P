@@ -12,11 +12,14 @@ import json
 import math
 import os
 import sys
+import threading
+import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 
+from alarms import push_custom_alert
 from assets import COIN_LIST, DERIVED_METALS, build_catalog
 from db import (
     DATA_DIR,
@@ -24,11 +27,23 @@ from db import (
     get_latest_price_value,
     get_ohlc_history,
     init_db,
+    record_coin_opportunity_alert,
     sync_catalog,
     upsert_analysis,
     upsert_ohlc_rows,
 )
 from fetcher import DEFAULT_HEADERS, TROY_OUNCE_GRAMS, binance_get_json, log_line
+
+_MKT_OPP_LOCK = threading.Lock()
+_MKT_OPP_LAST_SENT: dict[str, tuple[float, float]] = {}
+_MKT_OPP_COOLDOWN_SEC = 4 * 3600.0
+_CAT_LABELS_TR = {
+    "bist": "BIST",
+    "yabanci": "Yabancı Hisse",
+    "altin": "Altın",
+    "doviz": "Döviz",
+    "endeks": "Endeks",
+}
 
 
 def _http_json(url: str, timeout: int = 12):
@@ -544,19 +559,129 @@ def run_daily_analysis(verbose: bool = True) -> dict:
                 saved_rows.append(analysis)
 
     csv_path = export_analysis_csv(analysis_date, saved_rows, name_map)
+    opp_sent = []
+    try:
+        opp_sent = emit_market_opportunity_alerts(saved_rows, name_map, max_alerts=3)
+    except Exception:
+        pass
     finished = datetime.now(timezone.utc).astimezone()
     log_line(
         f"[{finished.isoformat(timespec='seconds')}] Sabah analizi tamamlandı: "
-        f"{len(saved_rows)}/{len(catalog)} varlık analiz edildi. CSV: {csv_path}",
+        f"{len(saved_rows)}/{len(catalog)} varlık analiz edildi · {len(opp_sent)} yeni piyasa fırsatı bildirildi. CSV: {csv_path}",
         verbose,
     )
     return {
         "analysis_date": analysis_date,
         "total": len(catalog),
         "analyzed": len(saved_rows),
+        "opportunity_alerts": len(opp_sent),
         "csv_path": csv_path,
         "finished_at": finished.isoformat(timespec="seconds"),
     }
+
+
+def _fmt_alert_px(val: float, currency: str) -> str:
+    c = str(currency or "TRY").upper()
+    v = float(val or 0.0)
+    if c == "TRY":
+        return f"{v:,.4g} ₺" if v < 1 else f"{v:,.2f} ₺"
+    sym = "$" if c == "USD" else ("€" if c == "EUR" else ("£" if c == "GBP" else f"{c} "))
+    return f"{sym}{v:,.4f}" if v < 10 else f"{sym}{v:,.2f}"
+
+
+def emit_market_opportunity_alerts(saved_rows: list[dict], name_map: dict[str, tuple[str, str]], max_alerts: int = 3) -> list[dict]:
+    """BIST, Yabancı Hisse, Altın ve Döviz tarafında yüksek skorlu yeni ALINIR fırsatlarını bildirir."""
+    cands = []
+    for row in saved_rows or []:
+        sym = str(row.get("symbol") or "").upper().strip()
+        if not sym:
+            continue
+        nm, raw_cat = name_map.get(sym, (sym, ""))
+        cat = str(raw_cat or "").lower()
+        if cat.startswith("yb_"):
+            cat = "yabanci"
+        curr = str(row.get("currency") or "TRY").upper()
+        if cat == "coin" or curr == "PTS":
+            continue
+        price = float(row.get("price") or 0.0)
+        sc = float(row.get("score") or 0.0)
+        rsi = row.get("rsi14")
+        sma20 = row.get("sma20")
+        if price <= 0 or sc < 68.0:
+            continue
+        if rsi is not None and float(rsi) >= 66.0:
+            continue
+        if sma20 is not None and float(sma20) > 0 and price < float(sma20) * 0.992:
+            continue
+        cands.append((row, nm, cat, curr))
+
+    cands.sort(key=lambda x: float(x[0].get("score") or 0.0), reverse=True)
+    now_ts = time.time()
+    sent: list[dict] = []
+
+    with _MKT_OPP_LOCK:
+        fresh = []
+        for row, nm, cat, curr in cands:
+            sym = str(row["symbol"]).upper().strip()
+            sc = float(row.get("score") or 0.0)
+            prev = _MKT_OPP_LAST_SENT.get(sym)
+            if prev:
+                last_ts, last_sc = prev
+                if (now_ts - last_ts) < _MKT_OPP_COOLDOWN_SEC and (sc - last_sc) < 6.0:
+                    continue
+            _MKT_OPP_LAST_SENT[sym] = (now_ts, sc)
+            fresh.append((row, nm, cat, curr))
+            if len(fresh) >= max_alerts:
+                break
+
+    for row, nm, cat, curr in fresh:
+        sym = str(row["symbol"]).upper().strip()
+        pr = float(row.get("price") or 0.0)
+        tp = row.get("resistance_high") or row.get("resistance_low")
+        sl = row.get("stop_ref")
+        sc = float(row.get("score") or 0.0)
+        rsi = row.get("rsi14")
+        rsn = str(row.get("summary_tr") or row.get("signal") or "Teknik alım bölgesi")
+        try:
+            record_coin_opportunity_alert(
+                symbol=sym,
+                name=nm or sym,
+                timeframe="1d",
+                price=pr,
+                target_price=float(tp) if tp else None,
+                stop_price=float(sl) if sl else None,
+                score=sc,
+                rsi14=float(rsi) if rsi is not None else None,
+                reasons=rsn,
+                kind="opportunity",
+                currency=curr,
+                category=cat or "bist",
+            )
+        except Exception:
+            pass
+        cat_lbl = _CAT_LABELS_TR.get(cat, "Piyasa")
+        pr_txt = _fmt_alert_px(pr, curr)
+        upside_txt = f" → Hedef {_fmt_alert_px(float(tp), curr)}" if (tp and float(tp) > pr > 0) else ""
+        ev = push_custom_alert(
+            title=f"Alınabilir {cat_lbl} Fırsatı: {sym} (1G)",
+            message=f"Skor {sc:.0f} · {pr_txt}{upside_txt} · {rsn[:90]}",
+            symbol=sym,
+            price=pr,
+            kind="opportunity",
+            meta={
+                "timeframe": "1d",
+                "category": cat,
+                "currency": curr,
+                "score": sc,
+                "target_price": tp,
+                "stop_price": sl,
+                "rsi14": rsi,
+                "reasons": rsn,
+            },
+            send_external=True,
+        )
+        sent.append(ev)
+    return sent
 
 
 if __name__ == "__main__":
@@ -566,3 +691,4 @@ if __name__ == "__main__":
         except Exception:
             pass
     run_daily_analysis(verbose=(sys.stdout is not None))
+

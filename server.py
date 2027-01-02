@@ -1294,7 +1294,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     pass
 
             live_buys.sort(key=lambda x: float(x.get("score") or 0), reverse=True)
-            history = get_recent_coin_opportunities(limit=lim)
+            history = get_recent_coin_opportunities(limit=lim, category=cat_f)
             send_json(self, {
                 "live_buys": live_buys[:24],
                 "history": history,

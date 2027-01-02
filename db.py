@@ -433,6 +433,8 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN dca_enabled INTEGER NOT NULL DEFAULT 1;")
             if "notify_opportunities" not in pa_cols:
                 conn.execute("ALTER TABLE paper_accounts ADD COLUMN notify_opportunities INTEGER NOT NULL DEFAULT 1;")
+            if "bot_scope" not in pa_cols:
+                conn.execute("ALTER TABLE paper_accounts ADD COLUMN bot_scope TEXT NOT NULL DEFAULT 'all';")
         pp_cols = [r["name"] for r in conn.execute("PRAGMA table_info(paper_positions)").fetchall()]
         if pp_cols:
             if "peak_price" not in pp_cols:
@@ -441,6 +443,12 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE paper_positions ADD COLUMN stop_mode TEXT NOT NULL DEFAULT 'initial';")
             if "dca_stage" not in pp_cols:
                 conn.execute("ALTER TABLE paper_positions ADD COLUMN dca_stage INTEGER NOT NULL DEFAULT 0;")
+        coa_cols = [r["name"] for r in conn.execute("PRAGMA table_info(coin_opportunity_alerts)").fetchall()]
+        if coa_cols:
+            if "currency" not in coa_cols:
+                conn.execute("ALTER TABLE coin_opportunity_alerts ADD COLUMN currency TEXT NOT NULL DEFAULT 'USD';")
+            if "category" not in coa_cols:
+                conn.execute("ALTER TABLE coin_opportunity_alerts ADD COLUMN category TEXT NOT NULL DEFAULT 'coin';")
 
         # Eski coin_signals tablosu tekil PK(symbol) ise yeni (symbol, timeframe) yapısına yükselt
         pk_cols = [
@@ -2226,14 +2234,20 @@ def record_coin_opportunity_alert(
     rsi14: float | None,
     reasons: str,
     kind: str = "opportunity",
+    currency: str = "USD",
+    category: str = "coin",
 ) -> int:
     now_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+    curr = str(currency or "USD").upper()[:8]
+    cat = str(category or "coin").lower()[:24]
+    if cat.startswith("yb_"):
+        cat = "yabanci"
     with get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO coin_opportunity_alerts
-                (symbol, name, timeframe, price, target_price, stop_price, score, rsi14, reasons, kind, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (symbol, name, timeframe, price, target_price, stop_price, score, rsi14, reasons, kind, currency, category, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(symbol or "").upper(),
@@ -2246,6 +2260,8 @@ def record_coin_opportunity_alert(
                 float(rsi14) if rsi14 is not None else None,
                 str(reasons or "")[:300],
                 str(kind or "opportunity"),
+                curr,
+                cat,
                 now_iso,
             ),
         )
@@ -2259,12 +2275,19 @@ def record_coin_opportunity_alert(
         return int(cur.lastrowid or 0)
 
 
-def get_recent_coin_opportunities(limit: int = 25) -> list[dict]:
+def get_recent_coin_opportunities(limit: int = 25, category: str = "all") -> list[dict]:
     lim = max(1, min(100, int(limit)))
+    cat = str(category or "all").lower().strip()
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM coin_opportunity_alerts ORDER BY id DESC LIMIT ?",
-            (lim,),
-        ).fetchall()
+        if cat and cat != "all":
+            rows = conn.execute(
+                "SELECT * FROM coin_opportunity_alerts WHERE LOWER(COALESCE(category, 'coin')) = ? ORDER BY id DESC LIMIT ?",
+                (cat, lim),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM coin_opportunity_alerts ORDER BY id DESC LIMIT ?",
+                (lim,),
+            ).fetchall()
     return [dict(r) for r in rows]
 

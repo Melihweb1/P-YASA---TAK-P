@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=80" />
+  <link rel="stylesheet" href="/styles.css?v=81" />
 </head>
 <body>
   <div class="app-shell">
@@ -559,9 +559,15 @@
           <form id="paperConfigForm" class="paper-cfg-grid pro-bot-cfg-grid">
             <label class="toggle-chip"><input type="checkbox" id="paperEnabled" /><span>Otomatik Çalıştır</span></label>
             <label class="toggle-chip" title="Açık pozisyonlara kademeli %50 Kâr Al + Başabaş + Stop emirleri otomatik kurar"><input type="checkbox" id="paperAutoOrders" checked /><span>Otomatik Emirler</span></label>
-            <label class="toggle-chip" title="RSI şişmiş FOMO tepelerini, düşen bıçakları ve 30 dk soğuma süresindeki coinleri eler"><input type="checkbox" id="paperSmartEntry" checked /><span>Düşen Bıçak Filtresi</span></label>
+            <label class="toggle-chip" title="RSI şişmiş FOMO tepelerini, düşen bıçakları ve 30 dk soğuma süresindeki varlıkları eler"><input type="checkbox" id="paperSmartEntry" checked /><span>Düşen Bıçak Filtresi</span></label>
             <label class="toggle-chip" title="İlk alımda %60 girer; destek bandına -%1.2/-%2.1 çekilirse tek seferlik %40 destek alımı yapar"><input type="checkbox" id="paperDcaEnabled" checked /><span>2 Parçalı Kademeli Alım</span></label>
-            <label class="toggle-chip" title="Yeni alınabilir coin çıktığında ve bot işlem yaptığında anlık bildirim gönderir"><input type="checkbox" id="paperNotifyOpp" checked /><span>Fırsat Bildirimleri</span></label>
+            <label class="toggle-chip" title="Yeni alınabilir fırsat çıktığında ve bot işlem yaptığında anlık bildirim gönderir"><input type="checkbox" id="paperNotifyOpp" checked /><span>Fırsat Bildirimleri</span></label>
+            <label title="Otomatik botun hangi piyasalarda işlem açacağını seç">Bot Kapsamı
+              <select id="paperBotScope" class="tv-select">
+                <option value="all" selected>Tüm Piyasalar (Coin + BIST + Altın + Yabancı)</option>
+                <option value="coin">Sadece Kripto (40 Coin)</option>
+              </select>
+            </label>
             <label>Vade
               <select id="paperTf" class="tv-select">
                 <option value="1h" selected>Kısa Vade (1H)</option>
@@ -575,7 +581,7 @@
             <label>Kill-Switch (%)<input type="number" id="paperDllPct" class="tv-select" min="1" max="50" step="0.5" value="6" /></label>
             <label title="Bu % kârda stop hemen alış+komisyon üstüne (+%0.35 net kâr) kilitlenir">Başabaş (%)<input type="number" id="paperBePct" class="tv-select" min="0" max="50" step="0.2" value="1" /></label>
             <label title="Zirveden bu % düşüşte sert düşüşe girmeden kârda satar">Trailing (%)<input type="number" id="paperTrPct" class="tv-select" min="0" max="50" step="0.2" value="1.2" /></label>
-            <label title="Coin bu süre (dk) boyunca hiç kâra geçmezse ölü pozisyondan çıkar (0 = kapalı)">Zaman Stopu (dk)<input type="number" id="paperTimeStopMin" class="tv-select" min="0" max="1440" step="15" value="60" /></label>
+            <label title="Varlık bu süre (dk) boyunca hiç kâra geçmezse ölü pozisyondan çıkar (0 = kapalı)">Zaman Stopu (dk)<input type="number" id="paperTimeStopMin" class="tv-select" min="0" max="1440" step="15" value="60" /></label>
             <button type="submit" class="ghost-btn pro-bot-save-btn">Ayarları Kaydet</button>
           </form>
         </div>
@@ -716,7 +722,7 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Coin / Tarih</th>
+                    <th>Varlık / Tarih</th>
                     <th>Emir</th>
                     <th class="num">Hedef Fiyat</th>
                     <th class="num">Canlı / Mesafe</th>
@@ -1387,7 +1393,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=80"></script>
-  <script src="/app.js?v=80"></script>
+  <script src="/chart_studio.js?v=81"></script>
+  <script src="/app.js?v=81"></script>
 </body>
 </html>

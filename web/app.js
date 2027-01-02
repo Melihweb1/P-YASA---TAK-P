@@ -1396,20 +1396,38 @@
     }
     el.analysisTbody.innerHTML = items.map((a) => {
       const sc = Number(a.score ?? 50);
+      const rsi = a.rsi14 != null ? Number(a.rsi14) : null;
       const col = sc >= 68 ? "#10b981" : sc >= 55 ? "#3b82f6" : sc <= 38 ? "#f59e0b" : "#64748b";
+      const isBuy = sc >= 64 && (rsi == null || rsi < 68);
+      const isAvoid = sc <= 38 || (rsi != null && rsi >= 72);
+      const vCls = isBuy ? "is-buy" : (isAvoid ? "is-avoid" : "is-wait");
+      const vTxt = isBuy ? "ALINIR" : (isAvoid ? "ALINMAZ" : "BEKLE");
+      const tpVal = a.resistance_high ?? a.resistance_low ?? "";
       return `<tr data-symbol="${esc(a.symbol)}" title="${esc(a.summary_tr || "")}">
         <td><div class="asset-cell"><div class="asset-top"><span class="asset-symbol">${esc(a.symbol)}</span><span class="cat-dot">${esc(CAT_LABELS[a.primary_category] || a.primary_category)}</span></div><span class="asset-name">${esc(a.name)}</span></div></td>
         <td class="num"><span class="price-main">${fmtPrice(a.price, a.currency)}</span></td>
         <td><div class="score-cell"><span class="score-num" style="color:${col}">${sc.toFixed(0)}</span><div class="score-track"><div class="score-fill" style="width:${sc}%;background:${col}"></div></div></div></td>
-        <td><span class="signal-badge ${esc(a.signal_key)}">${esc(a.signal)}</span></td>
-        <td class="num">${a.rsi14 != null ? Number(a.rsi14).toFixed(1) : "—"}</td>
+        <td><div class="anal-sig-stack"><span class="anal-verdict-pill ${vCls}">${vTxt}</span><span class="signal-badge ${esc(a.signal_key)}">${esc(a.signal)}</span></div></td>
+        <td class="num">${rsi != null ? rsi.toFixed(1) : "—"}</td>
         <td class="num band-buy">${fmtNum(a.support_low, a.currency)} – ${fmtNum(a.support_high, a.currency)}</td>
         <td class="num band-sell">${fmtNum(a.resistance_low, a.currency)} – ${fmtNum(a.resistance_high, a.currency)}</td>
         <td class="num band-stop hide-md">${fmtNum(a.stop_ref, a.currency)}</td>
         <td class="num hide-lg" style="color:var(--text-muted)">${a.rr_ratio != null ? `${Number(a.rr_ratio).toFixed(2)}x` : "—"}</td>
-        <td class="col-action"><button type="button" class="mini-chart-btn">Grafik →</button></td>
+        <td class="col-action"><div class="anal-actions"><button type="button" class="mini-trade-btn" data-anal-trade="${esc(a.symbol)}" data-stop="${esc(a.stop_ref ?? "")}" data-tp="${esc(tpVal)}" data-verdict="${vTxt}">Al / Sat</button><button type="button" class="mini-chart-btn">Grafik →</button></div></td>
       </tr>`;
     }).join("");
+    el.analysisTbody.querySelectorAll("[data-anal-trade]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const sym = btn.dataset.analTrade;
+        const stp = Number(btn.dataset.stop || 0);
+        const tp = Number(btn.dataset.tp || 0);
+        const vd = btn.dataset.verdict || "BEKLE";
+        if (typeof window._sendAiPlanToPaper === "function") {
+          window._sendAiPlanToPaper(sym, stp, tp, vd);
+        }
+      });
+    });
     el.analysisTbody.querySelectorAll("tr[data-symbol]").forEach((tr) => tr.addEventListener("click", () => switchView("studio", tr.dataset.symbol)));
   }
 
@@ -2476,20 +2494,24 @@
   }
 
   window._sendAiPlanToPaper = (sym, stop, target, verdict) => {
-    const cleanSym = String(sym || "").toUpperCase();
+    const cleanSym = String(sym || "").toUpperCase().trim();
+    if (!cleanSym) return;
     switchView("portfolio");
     if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
     state.paperOrderSide = "BUY";
     state.paperOrderType = "MARKET";
+    state.paperOrderLiveSym = "";
+    state.paperOrderLivePrice = 0;
+    state.paperOrderLiveData = null;
     const symInp = document.getElementById("paperOrderSym");
     if (symInp) symInp.value = cleanSym;
     const slInp = document.getElementById("paperOrderSlPrice");
-    if (slInp && stop > 0) slInp.value = Number(stop) < 1 ? Number(stop).toFixed(5) : Number(stop).toFixed(3);
+    if (slInp) slInp.value = stop > 0 ? (Number(stop) < 1 ? Number(stop).toFixed(5) : Number(stop).toFixed(2)) : "";
     const tpInp = document.getElementById("paperOrderTpPrice");
-    if (tpInp && target > 0) tpInp.value = Number(target) < 1 ? Number(target).toFixed(5) : Number(target).toFixed(3);
+    if (tpInp) tpInp.value = target > 0 ? (Number(target) < 1 ? Number(target).toFixed(5) : Number(target).toFixed(2)) : "";
     if (typeof updatePaperOrderTicketUI === "function") updatePaperOrderTicketUI(true);
     if (typeof updateRiskShieldUI === "function") updateRiskShieldUI();
-    showToast(`${cleanSym} AI planı (${verdict}) sanal alım biletine aktarıldı.`);
+    showToast(`${cleanSym} Al / Sat paneline aktarıldı (${verdict || "AI"}) — canlı fiyat ve AI yorumu yükleniyor.`);
   };
 
   function renderPaperTrading(d, syncForm = true) {
@@ -2497,10 +2519,12 @@
     state.paperSummary = d;
     const cfg = d.config;
     const k = d.kpis;
+    const scopeKey = String(cfg.bot_scope || "all").toLowerCase() === "coin" ? "coin" : "all";
+    const scopeTag = scopeKey === "all" ? "TÜM" : "COİN";
     const badge = document.getElementById("paperStatusBadge");
     if (badge) {
       badge.className = `btc-regime ${cfg.enabled ? "buy" : "neutral"}`;
-      badge.textContent = cfg.enabled ? `AKTİF (${String(cfg.timeframe).toUpperCase()})` : "DURAKLATILDI";
+      badge.textContent = cfg.enabled ? `AKTİF (${String(cfg.timeframe).toUpperCase()} · ${scopeTag})` : "DURAKLATILDI";
     }
     const meta = document.getElementById("paperMetaText");
     if (meta) {
@@ -2521,6 +2545,7 @@
       if (dcaEl) dcaEl.checked = cfg.dca_enabled !== false;
       const noEl = document.getElementById("paperNotifyOpp");
       if (noEl) noEl.checked = cfg.notify_opportunities !== false;
+      setVal("paperBotScope", scopeKey);
       setVal("paperTf", cfg.timeframe || "1h");
       setVal("paperOrderSize", cfg.order_size_try ?? cfg.order_size_usd);
       setVal("paperMaxPos", cfg.max_positions);
@@ -3242,14 +3267,18 @@
         if (!hist.length) {
           histList.innerHTML = `<div class="pos-empty-card">Tarayıcı yeni alınabilir fırsat bulduğunda bildirim geçmişi burada birikecek.</div>`;
         } else {
+          const histCatMap = { coin: "Coin", bist: "BIST", yabanci: "Yabancı", altin: "Altın", doviz: "Döviz", endeks: "Endeks" };
           histList.innerHTML = hist.slice(0, 15).map((h) => {
             const sym = String(h.symbol || "").toUpperCase();
             const tfLbl = h.timeframe === "1d" ? "1G" : "1S";
             const sc = Math.round(Number(h.score || 0));
-            return `<div class="opp-hist-row">
+            const hCat = String(h.category || "coin").toLowerCase();
+            const catLbl = histCatMap[hCat] || hCat.toUpperCase();
+            return `<div class="opp-hist-row" data-hist-sym="${esc(sym)}" style="cursor:pointer" title="Tıkla: ${esc(sym)} Al / Sat panelinde aç">
               <div class="opp-hist-left">
                 <div class="opp-hist-head">
                   <strong>${esc(sym)}</strong>
+                  <span class="opp-tf-pill">${esc(catLbl)}</span>
                   <span class="opp-tf-pill">${tfLbl}</span>
                   <span class="opp-score-pill">Skor ${sc}</span>
                   <span class="opp-hist-time">${fmtTime(h.created_at)}</span>
@@ -3262,6 +3291,14 @@
               </div>
             </div>`;
           }).join("");
+          histList.querySelectorAll("[data-hist-sym]").forEach((row) => {
+            row.addEventListener("click", () => {
+              const sym = row.dataset.histSym;
+              if (sym && typeof window._sendAiPlanToPaper === "function") {
+                window._sendAiPlanToPaper(sym, 0, 0, "ALINIR");
+              }
+            });
+          });
         }
       }
     }
@@ -3745,6 +3782,7 @@
       smart_entry_filter: document.getElementById("paperSmartEntry") ? Boolean(document.getElementById("paperSmartEntry").checked) : true,
       dca_enabled: document.getElementById("paperDcaEnabled") ? Boolean(document.getElementById("paperDcaEnabled").checked) : true,
       notify_opportunities: document.getElementById("paperNotifyOpp") ? Boolean(document.getElementById("paperNotifyOpp").checked) : true,
+      bot_scope: document.getElementById("paperBotScope")?.value || "all",
       timeframe: document.getElementById("paperTf")?.value || "1h",
       order_size_try: Number(document.getElementById("paperOrderSize")?.value || 15000),
       max_positions: Number(document.getElementById("paperMaxPos")?.value || 5),
@@ -3791,7 +3829,35 @@
   _bindInstantPaperToggle("paperAutoOrders", "auto_orders_enabled", "Otomatik emirler AÇILDI — kademeli TP/SL ve dip alım emirleri hazırlandı!", "Otomatik emirler kapatıldı (manuel emirlerin korundu).");
   _bindInstantPaperToggle("paperSmartEntry", "smart_entry_filter", "Düşen Bıçak & FOMO giriş filtresi AÇILDI.", "Düşen Bıçak giriş filtresi kapatıldı.");
   _bindInstantPaperToggle("paperDcaEnabled", "dca_enabled", "2 Parçalı Kademeli Alım (Akıllı DCA) AÇILDI.", "2 Parçalı Kademeli Alım kapatıldı.");
-  _bindInstantPaperToggle("paperNotifyOpp", "notify_opportunities", "Alınabilir coin fırsat & bot bildirimleri AÇILDI.", "Fırsat bildirimleri sessize alındı.");
+  _bindInstantPaperToggle("paperNotifyOpp", "notify_opportunities", "Tüm piyasalar için fırsat & bot bildirimleri AÇILDI.", "Fırsat bildirimleri sessize alındı.");
+
+  const paperScopeSel = document.getElementById("paperBotScope");
+  if (paperScopeSel) {
+    paperScopeSel.addEventListener("change", async () => {
+      const nextScope = paperScopeSel.value === "coin" ? "coin" : "all";
+      paperScopeSel.disabled = true;
+      try {
+        const res = await apiFetch("/api/paper/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(_collectPaperConfigPayload({ bot_scope: nextScope })),
+        });
+        const jd = await res.json().catch(() => ({}));
+        if (res.ok && jd.summary) {
+          renderPaperTrading(jd.summary, true);
+          showToast(nextScope === "all"
+            ? "Bot kapsamı: Tüm Piyasalar (Coin + BIST + Altın + Yabancı) olarak kaydedildi!"
+            : "Bot kapsamı: Sadece Kripto (40 Coin) olarak kaydedildi.");
+        } else {
+          showToast(jd.error || "Bot kapsamı kaydedilemedi.");
+        }
+      } catch {
+        showToast("Sunucuya ulaşılamadı, tekrar deneyin.");
+      } finally {
+        paperScopeSel.disabled = false;
+      }
+    });
+  }
 
   const enableNotifBtn = document.getElementById("enableBrowserNotifBtn");
   if (enableNotifBtn) {
@@ -3805,10 +3871,10 @@
         const perm = await Notification.requestPermission();
         if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
         if (perm === "granted") {
-          showToast("✅ Bildirimler açıldı! Yeni alınabilir coin çıktığında anında haber verilecek.");
+          showToast("✅ Bildirimler açıldı! Yeni alınabilir fırsat çıktığında anında haber verilecek.");
           try {
             new Notification("🟢 Fırsat Bildirimleri Aktif", {
-              body: "Bot her 5 dakikada alınabilir coin tarayıp anında bildirim gönderecek.",
+              body: "Bot tüm piyasalarda yeni alınabilir fırsat bulduğunda anında bildirim gönderecek.",
               icon: "/icon-192.png",
             });
           } catch {}
@@ -3831,7 +3897,7 @@
       try {
         const res = await apiFetch("/api/coin-opportunities/scan", { method: "POST" });
         if (res.ok) {
-          showToast("🔍 40 Binance coini taranıyor, fırsat çıkınca anında bildirilecek…");
+          showToast("🔍 Piyasa fırsatları taranıyor, yeni fırsat çıkınca anında bildirilecek…");
           setTimeout(() => { if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities(); }, 3500);
           setTimeout(() => { if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities(); }, 8000);
         } else {
@@ -3886,6 +3952,7 @@
           smart_entry_filter: true,
           dca_enabled: true,
           notify_opportunities: true,
+          bot_scope: "all",
           timeframe: "1h",
           order_size_try: 15000,
           max_positions: 5,
@@ -3900,7 +3967,7 @@
       const jd = await res.json().catch(() => ({}));
       if (res.ok && jd.summary) {
         renderPaperTrading(jd.summary, true);
-        showToast("🛡️ En İyi Bot (Pro) AÇILDI! Düşen bıçak filtresi, 2 parçalı alım, 60dk zaman stopu, +%1 kâr kilidi ve 5dk fırsat bildirimi aktif.");
+        showToast("🛡️ En İyi Bot (Tüm Piyasalar) AÇILDI! Coin + BIST + Altın + Yabancı takibi, kâr kilidi ve fırsat bildirimi aktif.");
       } else {
         showToast(jd.error || "Mod uygulanamadı.");
       }
@@ -4527,9 +4594,9 @@
     const slPrice = document.getElementById("paperOrderSlPrice")?.value;
     const tpPrice = document.getElementById("paperOrderTpPrice")?.value;
 
-    if (!sym) { showToast("Bir coin sembolü gir (örn: BTC, ETH)."); return; }
+    if (!sym) { showToast("Bir varlık sembolü gir (örn: BTC, THYAO, AAPL, GRAM-ALTIN)."); return; }
     if (side === "BUY" && amt < 250) { showToast("Minimum alım tutarı 250 ₺ olmalıdır."); return; }
-    if (otype !== "MARKET" && (!tprice || Number(tprice) <= 0)) { showToast("Bekleyen emir için hedef fiyat ($) gir."); return; }
+    if (otype !== "MARKET" && (!tprice || Number(tprice) <= 0)) { showToast("Bekleyen emir için geçerli hedef fiyat gir."); return; }
 
     const btn = document.getElementById("paperOrderSubmitBtn");
     if (btn) { btn.disabled = true; btn.textContent = "Emir işleniyor…"; }
