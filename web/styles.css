@@ -3245,9 +3245,9 @@ body {
   color: #fcd535;
 }
 
-/* Entegre Arama & Araç Çubuğu */
+/* Entegre Arama & Araç Çubuğu (En Üst) */
 #view-markets.mkt-v2 .mkt-toolbar-wrap {
-  background: transparent;
+  background: #0e1117;
   border: none;
   border-bottom: 1px solid rgba(255, 255, 255, 0.065);
   border-radius: 0;

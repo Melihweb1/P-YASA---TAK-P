@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=81" />
+  <link rel="stylesheet" href="/styles.css?v=82" />
 </head>
 <body>
   <div class="app-shell">
@@ -49,38 +49,11 @@
       </nav>
     </header>
 
-    <!-- ============ 1) PİYASALAR (v76 Yenilenen Terminal Arayüzü) ============ -->
+    <!-- ============ 1) PİYASALAR (Arama En Üstte + Canlı Varlıklar & Fiyatlar) ============ -->
     <section class="view-pane mkt-v2" id="view-markets">
-      <!-- 1) Makro Gösterge Şeridi (6 Temel Piyasa Kartı + Mini Trend) -->
-      <div class="summary-strip mkt-benchmarks" id="summaryStrip">
-        <div class="summary-card skeleton"></div>
-        <div class="summary-card skeleton"></div>
-        <div class="summary-card skeleton"></div>
-        <div class="summary-card skeleton"></div>
-        <div class="summary-card skeleton"></div>
-        <div class="summary-card skeleton"></div>
-      </div>
-
-      <!-- 2) Birleşik Piyasa İstihbarat Şeridi (AI Nabız + Günün Öne Çıkanları) -->
-      <div class="mkt-intel-grid">
-        <div class="pulse-bar mkt-pulse-card" id="aiMarketPulseBar"></div>
-        <div class="movers-bar mkt-movers-card" id="moversBar"></div>
-      </div>
-
-      <!-- 3) Birleşik Piyasa Terminali (Kategoriler + Akıllı Arama + Tablo / Isı Haritası) -->
+      <!-- 1) Birleşik Piyasa Terminali (Arama En Üstte + Kategoriler + Varlıklar & Fiyatlar) -->
       <div class="mkt-workspace">
-        <!-- Kategori Sekme Çubuğu -->
-        <div class="mkt-cat-header">
-          <div class="filter-bar mkt-cat-tabs" id="filterBar" role="tablist" aria-label="Piyasa kategorileri"></div>
-          <div class="filter-bar mkt-sub-tabs hidden" id="marketForeignSubBar">
-            <button type="button" class="filter-btn active" data-fsub="yabanci"><span>Tümü</span><span class="count-badge">26</span></button>
-            <button type="button" class="filter-btn" data-fsub="yb_abd"><span>ABD</span><span class="count-badge">12</span></button>
-            <button type="button" class="filter-btn" data-fsub="yb_avrupa"><span>Avrupa</span><span class="count-badge">8</span></button>
-            <button type="button" class="filter-btn" data-fsub="yb_asya"><span>Asya</span><span class="count-badge">6</span></button>
-          </div>
-        </div>
-
-        <!-- Arama & Görünüm Araç Çubuğu -->
+        <!-- Arama & Görünüm Araç Çubuğu (En Üst) -->
         <div class="controls-card mkt-toolbar-wrap">
           <div class="search-row search-row-hero mkt-toolbar" id="marketSearchRow">
             <div class="search-box search-box-hero mkt-search-input-wrap">
@@ -139,7 +112,18 @@
           </div>
         </div>
 
-        <!-- Ana Varlık Tablosu -->
+        <!-- Kategori Sekme Çubuğu -->
+        <div class="mkt-cat-header">
+          <div class="filter-bar mkt-cat-tabs" id="filterBar" role="tablist" aria-label="Piyasa kategorileri"></div>
+          <div class="filter-bar mkt-sub-tabs hidden" id="marketForeignSubBar">
+            <button type="button" class="filter-btn active" data-fsub="yabanci"><span>Tümü</span><span class="count-badge">26</span></button>
+            <button type="button" class="filter-btn" data-fsub="yb_abd"><span>ABD</span><span class="count-badge">12</span></button>
+            <button type="button" class="filter-btn" data-fsub="yb_avrupa"><span>Avrupa</span><span class="count-badge">8</span></button>
+            <button type="button" class="filter-btn" data-fsub="yb_asya"><span>Asya</span><span class="count-badge">6</span></button>
+          </div>
+        </div>
+
+        <!-- Ana Varlık & Fiyat Tablosu -->
         <div class="table-card mkt-table-surface" id="marketTableCard">
           <div class="table-wrap">
             <table class="data-table mkt-data-table">
@@ -212,7 +196,7 @@
         </div>
       </div>
 
-      <!-- Birleşik TEFAS Fon Özeti (Tümü / Favoriler sekmesinde altta) -->
+      <!-- 2) Birleşik TEFAS Fon Özeti (Tümü / Favoriler sekmesinde altta) -->
       <div class="table-card mkt-funds-spotlight hidden" id="unifiedFundsCard">
         <div class="unified-funds-head">
           <div>
@@ -242,6 +226,21 @@
             <tbody id="unifiedFundsTbody"></tbody>
           </table>
         </div>
+      </div>
+
+      <!-- 3) Makro Gösterge Şeridi & Piyasa Özeti (Fiyat listesinin altında) -->
+      <div class="summary-strip mkt-benchmarks" id="summaryStrip">
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+        <div class="summary-card skeleton"></div>
+      </div>
+
+      <div class="mkt-intel-grid">
+        <div class="pulse-bar mkt-pulse-card" id="aiMarketPulseBar"></div>
+        <div class="movers-bar mkt-movers-card" id="moversBar"></div>
       </div>
     </section>
 
@@ -1393,7 +1392,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=81"></script>
-  <script src="/app.js?v=81"></script>
+  <script src="/chart_studio.js?v=82"></script>
+  <script src="/app.js?v=82"></script>
 </body>
 </html>
