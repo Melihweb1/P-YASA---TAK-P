@@ -1344,7 +1344,7 @@
     }
     const badgeTf = state.coinTf === "1d" ? "5-10G" : "1S";
     el.coinSignalGrid.innerHTML = items.map((c) => {
-      const tagsHtml = (c.tags || []).map((t) => `<span class="cs-tag ${esc(t.tone)}">${esc(t.label)}</span>`).join("");
+      const tagsHtml = (c.tags || []).slice(0, 4).map((t) => `<span class="cs-tag ${esc(t.tone)}">${esc(t.label)}</span>`).join("");
       return `
         <div class="cs-card ${esc(c.action)}" data-symbol="${esc(c.symbol)}" title="Grafikte aç">
           <div class="cs-top">
@@ -1360,10 +1360,37 @@
             <span>Hedef: <b>${fmtPrice(c.target_price, "USD")}</b></span>
             <span>Stop: <b>${fmtPrice(c.stop_price, "USD")}</b></span>
           </div>
-          <div class="cs-reason">${esc(c.reasons || "")}</div>
+          <div class="cs-foot">
+            <span class="cs-reason">${esc(c.reasons || "")}</span>
+            <button type="button" class="mini-trade-btn" data-cs-trade="${esc(c.symbol)}" data-stop="${esc(c.stop_price ?? "")}" data-tp="${esc(c.target_price ?? "")}" data-verdict="${esc(c.verdict || "ALINIR")}">Al / Sat</button>
+          </div>
         </div>`;
     }).join("");
+    el.coinSignalGrid.querySelectorAll("[data-cs-trade]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (typeof window._sendAiPlanToPaper === "function") {
+          window._sendAiPlanToPaper(btn.dataset.csTrade, Number(btn.dataset.stop || 0), Number(btn.dataset.tp || 0), btn.dataset.verdict);
+        }
+      });
+    });
     el.coinSignalGrid.querySelectorAll(".cs-card").forEach((card) => card.addEventListener("click", () => switchView("studio", card.dataset.symbol)));
+  }
+
+  // Analiz alt sekme geçişi (Tüm Piyasalar <-> Canlı Coin Radarı)
+  const analSubtabs = document.getElementById("analysisSubtabs");
+  if (analSubtabs && !analSubtabs._bound) {
+    analSubtabs._bound = true;
+    analSubtabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-atab]");
+      if (!btn) return;
+      const target = btn.dataset.atab || "all";
+      analSubtabs.querySelectorAll("[data-atab]").forEach((b) => b.classList.toggle("active", b.dataset.atab === target));
+      document.querySelectorAll("#view-analysis [data-atab-pane]").forEach((p) => {
+        p.classList.toggle("hidden", p.dataset.atabPane !== target);
+      });
+      if (target === "coins") fetchCoinSignals();
+    });
   }
 
   async function fetchAnalysis() {
@@ -1371,49 +1398,69 @@
     const res = await fetch(`/api/analysis?${p}`);
     if (!res.ok) return;
     const d = await res.json();
-    if (d.analysis_date) el.analysisMetaText.textContent = `Tarih: ${d.analysis_date} · Her sabah 09:00'da otomatik yenilenir · Teknik gösterge referansıdır (yatırım tavsiyesi değildir).`;
+    if (d.analysis_date && el.analysisMetaText) el.analysisMetaText.textContent = `Tarih: ${d.analysis_date} · Her sabah 09:00'da yenilenir · Teknik gösterge referansıdır (yatırım tavsiyesi değildir).`;
     const s = d.summary || {};
-    el.analysisStats.innerHTML = `
-      <div class="stat-chip"><span>Toplam</span><strong>${s.total ?? 0}</strong></div>
-      <div class="stat-chip"><span>Alım</span><strong class="text-green">${s.buy_watch ?? 0}</strong></div>
-      <div class="stat-chip"><span>Pozitif</span><strong style="color:#60a5fa">${s.positive ?? 0}</strong></div>
-      <div class="stat-chip"><span>Nötr</span><strong>${s.neutral ?? 0}</strong></div>
-      <div class="stat-chip"><span>Dikkat</span><strong style="color:#fbbf24">${s.caution ?? 0}</strong></div>`;
-    const bt = d.backtest || {};
-    if (el.backtestStrip) el.backtestStrip.innerHTML = `
-      <div class="kpi-card"><span>Takip Günü</span><strong>${bt.days_tracked ?? 0} gün</strong><small>${esc(bt.note || "")}</small></div>
-      <div class="kpi-card"><span>İsabet Oranı</span><strong class="${bt.hit_rate >= 50 ? "text-green" : ""}">${bt.hit_rate != null ? `%${bt.hit_rate}` : "—"}</strong><small>${bt.evaluated ?? 0} sinyal</small></div>
-      <div class="kpi-card"><span>Ort. Getiri</span><strong class="${bt.avg_return_pct >= 0 ? "text-green" : "text-red"}">${bt.avg_return_pct != null ? fmtPct(bt.avg_return_pct) : "—"}</strong><small>Pozitif sinyaller</small></div>
-      <div class="kpi-card"><span>Destek / Direnç</span><strong>${bt.support_hits ?? 0} / ${bt.resistance_hits ?? 0}</strong><small>Gün içi temas</small></div>`;
+    if (el.analysisStats) {
+      el.analysisStats.innerHTML = `
+        <div class="stat-chip"><span>Toplam</span><strong>${s.total ?? 0}</strong></div>
+        <div class="stat-chip"><span>ALINIR</span><strong class="text-green">${s.buy_watch ?? 0}</strong></div>
+        <div class="stat-chip"><span>Pozitif</span><strong style="color:#60a5fa">${s.positive ?? 0}</strong></div>
+        <div class="stat-chip"><span>Dikkat</span><strong style="color:#fbbf24">${s.caution ?? 0}</strong></div>`;
+    }
     document.querySelectorAll(".data-table th.sortable-a").forEach((th) => {
       const ind = th.querySelector(".sort-ind");
       if (ind) ind.textContent = th.dataset.sort === state.aSortBy ? (state.aSortDir === "asc" ? "▲" : "▼") : "";
     });
     const items = d.items || [];
     if (!items.length) {
-      el.analysisTbody.innerHTML = `<tr><td colspan="10" class="table-message"><div class="empty-state"><div class="empty-title">Sonuç bulunamadı</div></div></td></tr>`;
+      el.analysisTbody.innerHTML = `<tr><td colspan="7" class="table-message"><div class="empty-state"><div class="empty-title">Sonuç bulunamadı</div></div></td></tr>`;
       return;
+    }
+    function _analAvatarCls(cat) {
+      const c = String(cat || "").toLowerCase();
+      if (c === "coin") return "cat-coin";
+      if (c === "altin") return "cat-altin";
+      if (c === "doviz") return "cat-doviz";
+      if (c === "endeks") return "cat-endeks";
+      if (c.startsWith("yb_") || c === "yabanci") return "cat-yabanci";
+      return "cat-bist";
     }
     el.analysisTbody.innerHTML = items.map((a) => {
       const sc = Number(a.score ?? 50);
       const rsi = a.rsi14 != null ? Number(a.rsi14) : null;
-      const col = sc >= 68 ? "#10b981" : sc >= 55 ? "#3b82f6" : sc <= 38 ? "#f59e0b" : "#64748b";
+      const col = sc >= 64 ? "#0ecb81" : sc >= 52 ? "#fcd535" : sc <= 38 ? "#f6465d" : "#94a3b8";
       const isBuy = sc >= 64 && (rsi == null || rsi < 68);
       const isAvoid = sc <= 38 || (rsi != null && rsi >= 72);
       const vCls = isBuy ? "is-buy" : (isAvoid ? "is-avoid" : "is-wait");
       const vTxt = isBuy ? "ALINIR" : (isAvoid ? "ALINMAZ" : "BEKLE");
+      const rsiCol = rsi == null ? "var(--text-dim)" : (rsi <= 35 ? "#0ecb81" : rsi >= 70 ? "#f6465d" : "var(--text)");
       const tpVal = a.resistance_high ?? a.resistance_low ?? "";
+      const supVal = a.support_low ?? a.support_high;
+      const mono = String(a.symbol || "").replace(/[^A-Z0-9]/gi, "").slice(0, 3).toUpperCase() || "?";
       return `<tr data-symbol="${esc(a.symbol)}" title="${esc(a.summary_tr || "")}">
-        <td><div class="asset-cell"><div class="asset-top"><span class="asset-symbol">${esc(a.symbol)}</span><span class="cat-dot">${esc(CAT_LABELS[a.primary_category] || a.primary_category)}</span></div><span class="asset-name">${esc(a.name)}</span></div></td>
+        <td>
+          <div class="mkt-asset-row">
+            <span class="mkt-avatar ${_analAvatarCls(a.primary_category)}" aria-hidden="true">${esc(mono)}</span>
+            <div class="asset-cell">
+              <div class="asset-top"><span class="asset-symbol">${esc(a.symbol)}</span><span class="cat-dot">${esc(CAT_LABELS[a.primary_category] || a.primary_category)}</span></div>
+              <span class="asset-name">${esc(a.name)}</span>
+            </div>
+          </div>
+        </td>
         <td class="num"><span class="price-main">${fmtPrice(a.price, a.currency)}</span></td>
-        <td><div class="score-cell"><span class="score-num" style="color:${col}">${sc.toFixed(0)}</span><div class="score-track"><div class="score-fill" style="width:${sc}%;background:${col}"></div></div></div></td>
-        <td><div class="anal-sig-stack"><span class="anal-verdict-pill ${vCls}">${vTxt}</span><span class="signal-badge ${esc(a.signal_key)}">${esc(a.signal)}</span></div></td>
-        <td class="num">${rsi != null ? rsi.toFixed(1) : "—"}</td>
-        <td class="num band-buy">${fmtNum(a.support_low, a.currency)} – ${fmtNum(a.support_high, a.currency)}</td>
-        <td class="num band-sell">${fmtNum(a.resistance_low, a.currency)} – ${fmtNum(a.resistance_high, a.currency)}</td>
-        <td class="num band-stop hide-md">${fmtNum(a.stop_ref, a.currency)}</td>
-        <td class="num hide-lg" style="color:var(--text-muted)">${a.rr_ratio != null ? `${Number(a.rr_ratio).toFixed(2)}x` : "—"}</td>
-        <td class="col-action"><div class="anal-actions"><button type="button" class="mini-trade-btn" data-anal-trade="${esc(a.symbol)}" data-stop="${esc(a.stop_ref ?? "")}" data-tp="${esc(tpVal)}" data-verdict="${vTxt}">Al / Sat</button><button type="button" class="mini-chart-btn">Grafik →</button></div></td>
+        <td>
+          <div class="anal-decision-cell">
+            <span class="anal-verdict-pill ${vCls}">${vTxt}</span>
+            <div class="anal-score-mini">
+              <span class="score-num" style="color:${col}">${sc.toFixed(0)}</span>
+              <div class="score-track"><div class="score-fill" style="width:${sc}%;background:${col}"></div></div>
+            </div>
+          </div>
+        </td>
+        <td class="num hide-sm mono" style="color:${rsiCol};font-weight:600">${rsi != null ? rsi.toFixed(1) : "—"}</td>
+        <td class="num hide-md anal-sr-cell"><span class="band-buy">${fmtNum(supVal, a.currency)}</span> <span class="anal-arrow">→</span> <span class="band-sell">${fmtNum(tpVal, a.currency)}</span></td>
+        <td class="num band-stop hide-lg mono">${fmtNum(a.stop_ref, a.currency)}</td>
+        <td class="col-action"><div class="anal-actions"><button type="button" class="mini-trade-btn" data-anal-trade="${esc(a.symbol)}" data-stop="${esc(a.stop_ref ?? "")}" data-tp="${esc(tpVal)}" data-verdict="${vTxt}">Al / Sat</button><button type="button" class="mini-chart-btn">Grafik</button></div></td>
       </tr>`;
     }).join("");
     el.analysisTbody.querySelectorAll("[data-anal-trade]").forEach((btn) => {

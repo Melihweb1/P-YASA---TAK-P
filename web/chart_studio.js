@@ -11,11 +11,11 @@
 (() => {
   const DRAW_STORAGE_KEY = "piyasa_takip_drawings_v2";
   const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-  const TV_BG = "#131722";
-  const TV_GRID = "rgba(255, 255, 255, 0.045)";
-  const TV_BULL = "#26a69a";
-  const TV_BEAR = "#ef5350";
-  const TV_AXIS_TEXT = "#787b86";
+  const TV_BG = "#0b0e14";
+  const TV_GRID = "rgba(255, 255, 255, 0.04)";
+  const TV_BULL = "#0ecb81";
+  const TV_BEAR = "#f6465d";
+  const TV_AXIS_TEXT = "#7c8596";
 
   const st = {
     initialized: false,
@@ -24,7 +24,7 @@
     symbol: "BTC",
     range: "1y",
     chartType: "candle",
-    subPanel: "macd",
+    subPanel: "none",
     tool: "cursor",
     candles: [],
     compareSymbol: "",
@@ -1280,6 +1280,16 @@
         if (typeof window._sendAiPlanToPaper === "function") {
           window._sendAiPlanToPaper(st.symbol, st.aiPlan.stop, st.aiPlan.target, st.aiPlan.verdict);
         }
+      });
+    }
+    const quickTradeBtn = document.getElementById("tvQuickTradeBtn");
+    if (quickTradeBtn) {
+      quickTradeBtn.addEventListener("click", () => {
+        if (!st.symbol || typeof window._sendAiPlanToPaper !== "function") return;
+        const stopVal = st.aiPlan?.stop || st.analysis?.stop_ref || 0;
+        const tpVal = st.aiPlan?.target || st.analysis?.resistance_high || st.analysis?.resistance_low || 0;
+        const verdict = st.aiPlan?.verdict || st.analysis?.signal || "Grafik";
+        window._sendAiPlanToPaper(st.symbol, stopVal, tpVal, verdict);
       });
     }
   }

@@ -4147,5 +4147,352 @@ body {
   }
 }
 
+/* ================================================================
+   v83 — ANALİZ v2 & GRAFİK v2 (Obsidian Gold Pro — Sade & Ferah)
+   ================================================================ */
+#view-analysis.anal-v2 {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+#view-analysis.anal-v2.hidden { display: none; }
+
+.anal-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.anal-mode-tabs {
+  margin: 0 !important;
+  border-bottom: none !important;
+  padding-bottom: 0 !important;
+}
+.anal-stats-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.anal-stats-inline .stat-chip {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #11141a;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11.4px;
+}
+.anal-workspace .mkt-toolbar-wrap {
+  background: #0e1117;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 12px 14px 10px;
+  margin-bottom: 0;
+}
+.anal-workspace .mkt-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.anal-workspace .mkt-search-input-wrap {
+  flex: 1 1 280px;
+  min-width: 0;
+  background: #0a0c10;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  height: 38px;
+  box-shadow: none;
+}
+.anal-workspace .mkt-search-input-wrap:focus-within {
+  border-color: rgba(240, 185, 11, 0.65);
+  box-shadow: 0 0 0 3px rgba(240, 185, 11, 0.12);
+}
+.anal-workspace .mkt-cat-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  gap: 2px;
+  margin: 0;
+  padding: 2px 0 0;
+}
+.anal-workspace .mkt-cat-tabs::-webkit-scrollbar { display: none; }
+.anal-workspace .mkt-cat-tabs .filter-btn {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 10px 12px 9px;
+  color: var(--text-muted);
+  font-size: 12.2px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+  transform: none;
+}
+.anal-workspace .mkt-cat-tabs .filter-btn:hover { color: #f8fafc; background: rgba(255, 255, 255, 0.02); }
+.anal-workspace .mkt-cat-tabs .filter-btn.active {
+  background: transparent;
+  color: #f8fafc;
+  font-weight: 700;
+  border-bottom-color: var(--accent);
+}
+.anal-workspace .mkt-cat-tabs .count-badge {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-dim);
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-family: var(--font-mono);
+}
+.anal-workspace .mkt-cat-tabs .filter-btn.active .count-badge {
+  background: rgba(240, 185, 11, 0.18);
+  color: #fcd535;
+}
+.anal-workspace .mkt-table-surface {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  margin: 0;
+}
+.anal-table td { padding: 10px 12px; vertical-align: middle; }
+.anal-decision-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.anal-score-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 72px;
+}
+.anal-score-mini .score-num { font-family: var(--font-mono); font-size: 12px; font-weight: 800; min-width: 22px; }
+.anal-score-mini .score-track { width: 44px; height: 5px; background: rgba(255, 255, 255, 0.07); }
+.anal-sr-cell { font-family: var(--font-mono); font-size: 11.8px; white-space: nowrap; }
+.anal-arrow { color: var(--text-dim); margin: 0 3px; }
+.anal-foot-meta {
+  padding: 9px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: #0e1117;
+  font-size: 11.2px;
+  color: var(--text-dim);
+}
+.anal-coin-panel {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  padding: 14px !important;
+  box-shadow: none !important;
+}
+.cs-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.cs-foot .cs-reason {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ============ GRAFİK v2 (Obsidian Gold Pro Terminal) ============ */
+.tv-shell.tv-v2 {
+  background: #0b0e14;
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+}
+.tv-v2 .tv-topbar-main {
+  background: #10141c;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 10px 14px;
+  gap: 10px;
+  min-height: 50px;
+}
+.tv-v2 .tv-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 14px;
+  background: #0d1017;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.065);
+}
+.tv-v2 .tv-sub-left,
+.tv-v2 .tv-sub-right,
+.tv-v2 .tv-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.tv-v2 .tv-select {
+  background: #0a0c10;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: #f1f5f9;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12.4px;
+}
+.tv-v2 .tv-seg {
+  background: #0a0c10;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 8px;
+  padding: 2px;
+}
+.tv-v2 .tv-seg button {
+  color: #94a3b8;
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-size: 11.6px;
+}
+.tv-v2 .tv-seg button.active {
+  background: rgba(240, 185, 11, 0.2);
+  color: #fcd535;
+}
+.tv-v2 .tv-btn,
+.tv-v2 .tv-icon-btn {
+  background: #141923;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 11px;
+}
+.tv-v2 .tv-btn:hover,
+.tv-v2 .tv-icon-btn:hover {
+  background: #1c2331;
+  border-color: rgba(240, 185, 11, 0.45);
+  color: #fff;
+}
+.tv-v2 .tv-trade-btn {
+  background: rgba(14, 203, 129, 0.14);
+  border: 1px solid rgba(14, 203, 129, 0.45);
+  color: #0ecb81;
+  font-weight: 700;
+}
+.tv-v2 .tv-trade-btn:hover {
+  background: rgba(14, 203, 129, 0.24);
+  border-color: #0ecb81;
+  color: #fff;
+}
+.tv-v2 .tv-body {
+  grid-template-columns: 42px minmax(0, 1fr) 262px;
+  min-height: 540px;
+  height: calc(100vh - 250px);
+  max-height: 700px;
+}
+.tv-v2 .tv-left-rail {
+  background: #0e1118;
+  border-right: 1px solid rgba(255, 255, 255, 0.065);
+}
+.tv-v2 .tv-chart-stage {
+  background: #0b0e14;
+}
+/* Mumların üstüne binmeyen temiz OHLC/İndikatör şeridi */
+.tv-v2 .tv-stage-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 12px;
+  background: #0d1017;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  min-height: 32px;
+}
+.tv-v2 .tv-canvas-wrap {
+  min-height: 400px;
+}
+.tv-v2 .tv-right-panel {
+  background: #0e1118;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  padding: 12px;
+  gap: 10px;
+}
+.tv-v2 .side-card {
+  background: #131720;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  padding: 10px 11px;
+}
+.tv-v2 .side-m-item {
+  background: #131720;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+.tv-v2 .tv-ind-popover {
+  background: #141822;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+@media (max-width: 1080px) {
+  .tv-v2 .tv-body {
+    grid-template-columns: 40px minmax(0, 1fr);
+    height: auto;
+    max-height: none;
+  }
+  .tv-v2 .tv-right-panel {
+    grid-column: 1 / -1;
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .anal-top-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .anal-mode-tabs { width: 100%; display: grid !important; grid-template-columns: 1fr 1fr; }
+  .anal-stats-inline { justify-content: space-between; }
+  .anal-stats-inline .stat-chip { flex: 1 1 auto; justify-content: space-between; font-size: 11px; padding: 5px 8px; }
+  .anal-sig-chips {
+    width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap !important;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .anal-sig-chips::-webkit-scrollbar { display: none; }
+  .anal-sig-chips .sig-chip { flex: 0 0 auto; white-space: nowrap; }
+  .anal-table td, .anal-table th { padding: 9px 7px; }
+  .anal-score-mini .score-track { display: none; }
+  .anal-actions .mini-chart-btn { display: none; }
+
+  /* Mobilde Grafik tam ekran genişliğinde & ferah */
+  .tv-v2 .tv-topbar-main { padding: 9px 10px; gap: 8px; }
+  .tv-v2 .tv-top-left { width: 100%; justify-content: space-between; gap: 6px; }
+  .tv-v2 .tv-cat-sel { flex: 0 0 36%; max-width: none; }
+  .tv-v2 .tv-sym-sel { flex: 1 1 58%; min-width: 0; max-width: none; }
+  .tv-v2 .tv-live-quote { width: 100%; justify-content: flex-start; padding: 2px 2px 0; }
+  .tv-v2 .tv-primary-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .tv-v2 .tv-primary-actions .tv-btn { width: 100%; justify-content: center; text-align: center; padding: 8px 10px !important; }
+  .tv-v2 .tv-subbar { padding: 7px 10px; gap: 6px; }
+  .tv-v2 .tv-body { grid-template-columns: minmax(0, 1fr) !important; min-height: 0; }
+  .tv-v2 .tv-left-rail { display: none !important; }
+  .tv-v2 .tv-canvas-wrap { min-height: 330px; height: 340px; }
+  .tv-v2 .tv-stage-bar { padding: 6px 10px; }
+  .tv-v2 .tv-leg-ohlc { font-size: 10.2px; }
+  .tv-v2 .tv-right-panel { grid-template-columns: 1fr; padding: 10px; }
+  .tv-v2 .side-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tv-v2 .level-box { padding: 7px 7px; }
+  .tv-v2 .level-box strong { font-size: 11px; }
+}
+
 
 

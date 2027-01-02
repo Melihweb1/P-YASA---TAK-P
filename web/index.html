@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=82" />
+  <link rel="stylesheet" href="/styles.css?v=83" />
 </head>
 <body>
   <div class="app-shell">
@@ -244,89 +244,99 @@
       </div>
     </section>
 
-    <!-- ============ 2) ANALİZ ============ -->
-    <section class="view-pane hidden" id="view-analysis">
-      <div class="section-head">
-        <div>
-          <h2>Yapay Zeka Analizi</h2>
-          <p id="analysisMetaText">Coin, BIST, Yabancı, Altın &amp; Döviz teknik skorları ve alım/satım bölgeleri</p>
+    <!-- ============ 2) ANALİZ (Temiz Terminal & Sekmeli Görünüm) ============ -->
+    <section class="view-pane hidden anal-v2" id="view-analysis">
+      <div class="anal-top-bar">
+        <div class="pro-subtabs anal-mode-tabs" id="analysisSubtabs" role="tablist" aria-label="Analiz görünümü">
+          <button type="button" class="pro-subtab active" data-atab="all">📊 Tüm Piyasalar</button>
+          <button type="button" class="pro-subtab" data-atab="coins">⚡ Canlı Coin Radarı</button>
         </div>
-        <div class="chip-stats" id="analysisStats"></div>
+        <div class="chip-stats anal-stats-inline" id="analysisStats"></div>
       </div>
 
-      <!-- Coin Hızlı Tarayıcı -->
-      <div class="panel-card coin-scan-panel">
-        <div class="coin-scan-head">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">
-              <div class="panel-title" style="margin-bottom:0">Coin İndikatör Tarayıcısı</div>
-              <span class="btc-regime neutral" id="btcRegimeBadge">BTC: —</span>
-            </div>
-            <p class="coin-scan-sub" id="coinScanMeta">Her 5 dk otomatik güncellenir · EMA20, Supertrend, MACD, RSI &amp; VWAP</p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <div class="seg-chips" id="coinTfChips">
-              <button type="button" class="sig-chip active" data-ctf="1h">Saatlik</button>
-              <button type="button" class="sig-chip" data-ctf="1d">Günlük</button>
-            </div>
-            <div class="seg-chips" id="coinActionChips">
-              <button type="button" class="sig-chip active" data-cact="all">Tümü</button>
-              <button type="button" class="sig-chip" data-cact="buy">ALINIR</button>
-              <button type="button" class="sig-chip" data-cact="sell">SATILIR</button>
-              <button type="button" class="sig-chip" data-cact="wait">BEKLE</button>
+      <!-- Sekme 1: Tüm Piyasalar AI Analizi (Arama En Üstte + Kategoriler + Sade Tablo) -->
+      <div class="anal-pane" data-atab-pane="all">
+        <div class="mkt-workspace anal-workspace">
+          <div class="controls-card mkt-toolbar-wrap">
+            <div class="search-row search-row-hero mkt-toolbar">
+              <div class="search-box search-box-hero mkt-search-input-wrap">
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <span class="scope-badge" id="analysisScopeBadge">Tümü</span>
+                <input type="text" id="analysisSearchInput" autocomplete="off" spellcheck="false" placeholder="Varlık veya sembol ara (THYAO, BTC, NVDA, ALTIN)…" />
+                <button class="clear-btn hidden" id="analysisClearBtn" type="button" aria-label="Aramayı temizle">✕</button>
+              </div>
+              <div class="seg-chips anal-sig-chips" id="signalChips">
+                <button type="button" class="sig-chip active" data-sig="all">Tümü</button>
+                <button type="button" class="sig-chip" data-sig="buy_watch">ALINIR</button>
+                <button type="button" class="sig-chip" data-sig="positive">Pozitif</button>
+                <button type="button" class="sig-chip" data-sig="neutral">Nötr</button>
+                <button type="button" class="sig-chip" data-sig="caution">Dikkat</button>
+              </div>
             </div>
           </div>
+
+          <div class="mkt-cat-header">
+            <div class="filter-bar mkt-cat-tabs" id="analysisFilterBar" role="tablist" aria-label="Analiz kategorileri"></div>
+          </div>
+
+          <div class="table-card mkt-table-surface">
+            <div class="table-wrap">
+              <table class="data-table mkt-data-table anal-table">
+                <thead>
+                  <tr>
+                    <th class="sortable-a" data-sort="symbol">Varlık <span class="sort-ind"></span></th>
+                    <th class="sortable-a num" data-sort="price">Fiyat <span class="sort-ind"></span></th>
+                    <th class="sortable-a" data-sort="score">AI Karar &amp; Skor <span class="sort-ind"></span></th>
+                    <th class="sortable-a num hide-sm" data-sort="rsi14">RSI <span class="sort-ind"></span></th>
+                    <th class="num hide-md">Destek → Hedef</th>
+                    <th class="num hide-lg">Stop</th>
+                    <th class="col-action"></th>
+                  </tr>
+                </thead>
+                <tbody id="analysisTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="anal-foot-meta" id="analysisMetaText">Coin, BIST, Yabancı, Altın &amp; Döviz teknik skorları · Yatırım tavsiyesi değildir.</div>
         </div>
-        <div class="coin-signal-grid" id="coinSignalGrid"></div>
       </div>
 
-      <div class="controls-card">
-        <div class="filter-bar" id="analysisFilterBar"></div>
-        <div class="search-row">
-          <div class="search-box">
-            <span class="search-icon">⌕</span>
-            <span class="scope-badge" id="analysisScopeBadge">Tümü</span>
-            <input type="text" id="analysisSearchInput" autocomplete="off" spellcheck="false" placeholder="Varlık ara…" />
-            <button class="clear-btn hidden" id="analysisClearBtn" type="button">✕</button>
+      <!-- Sekme 2: Canlı Coin Radarı (1S / 1G) -->
+      <div class="anal-pane hidden" data-atab-pane="coins">
+        <div class="mkt-workspace anal-workspace">
+          <div class="coin-scan-panel anal-coin-panel">
+            <div class="coin-scan-head">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">
+                  <div class="panel-title" style="margin-bottom:0">Canlı Coin İndikatör Radarı</div>
+                  <span class="btc-regime neutral" id="btcRegimeBadge">BTC: —</span>
+                </div>
+                <p class="coin-scan-sub" id="coinScanMeta">Her 5 dk otomatik güncellenir · EMA20, Supertrend, MACD, RSI &amp; VWAP</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <div class="seg-chips" id="coinTfChips">
+                  <button type="button" class="sig-chip active" data-ctf="1h">Saatlik</button>
+                  <button type="button" class="sig-chip" data-ctf="1d">Günlük</button>
+                </div>
+                <div class="seg-chips" id="coinActionChips">
+                  <button type="button" class="sig-chip active" data-cact="all">Tümü</button>
+                  <button type="button" class="sig-chip" data-cact="buy">ALINIR</button>
+                  <button type="button" class="sig-chip" data-cact="sell">SATILIR</button>
+                  <button type="button" class="sig-chip" data-cact="wait">BEKLE</button>
+                </div>
+              </div>
+            </div>
+            <div class="coin-signal-grid" id="coinSignalGrid"></div>
           </div>
-          <div class="seg-chips" id="signalChips">
-            <button type="button" class="sig-chip active" data-sig="all">Tümü</button>
-            <button type="button" class="sig-chip" data-sig="buy_watch">Alım / Güçlü</button>
-            <button type="button" class="sig-chip" data-sig="positive">Pozitif</button>
-            <button type="button" class="sig-chip" data-sig="neutral">Nötr</button>
-            <button type="button" class="sig-chip" data-sig="caution">Dikkat</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="table-card">
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th class="sortable-a" data-sort="symbol">Varlık <span class="sort-ind"></span></th>
-                <th class="sortable-a num" data-sort="price">Fiyat <span class="sort-ind"></span></th>
-                <th class="sortable-a" data-sort="score">Skor <span class="sort-ind"></span></th>
-                <th>Sinyal</th>
-                <th class="sortable-a num" data-sort="rsi14">RSI <span class="sort-ind"></span></th>
-                <th class="num">Alım / Destek</th>
-                <th class="num">Satım / Direnç</th>
-                <th class="num hide-md">Stop Ref.</th>
-                <th class="sortable-a num hide-lg" data-sort="rr_ratio">R/Ö <span class="sort-ind"></span></th>
-                <th class="col-action"></th>
-              </tr>
-            </thead>
-            <tbody id="analysisTbody"></tbody>
-          </table>
         </div>
       </div>
     </section>
 
-    <!-- ============ 4) GRAFİK STÜDYOSU (TradingView Tarzı) ============ -->
+    <!-- ============ 4) GRAFİK STÜDYOSU (Obsidian Pro) ============ -->
     <section class="view-pane hidden" id="view-studio">
-      <div class="tv-shell" id="tvShell">
-        <!-- Üst Araç Çubuğu -->
-        <div class="tv-topbar">
+      <div class="tv-shell tv-v2" id="tvShell">
+        <!-- Üst Bar 1: Varlık Seçimi + Canlı Fiyat + Ana Aksiyonlar -->
+        <div class="tv-topbar tv-topbar-main">
           <div class="tv-top-left">
             <select id="studioCategorySelect" class="tv-select tv-cat-sel" aria-label="Kategori">
               <option value="all">Tümü</option>
@@ -339,44 +349,51 @@
               <option value="endeks">Endeks</option>
             </select>
             <select id="studioSymbolSelect" class="tv-select tv-sym-sel" aria-label="Sembol"></select>
-            <div class="tv-sep"></div>
             <div class="tv-live-quote">
               <span class="tv-live-price" id="tvLivePrice">—</span>
               <span class="tv-live-chg" id="tvLiveChg">—</span>
             </div>
           </div>
 
-          <div class="tv-top-right">
+          <div class="tv-primary-actions">
+            <button type="button" class="tv-btn tv-ai-btn" id="tvAiAnalyzeBtn" title="Seçili varlığı yapay zeka ile analiz et">✦ AI Analiz</button>
+            <button type="button" class="tv-btn tv-trade-btn" id="tvQuickTradeBtn" title="Seçili varlığı Al / Sat ekranında aç">⚡ Al / Sat</button>
+          </div>
+        </div>
+
+        <!-- Üst Bar 2: Vade, Mum/Çizgi ve İndikatör Kontrolleri -->
+        <div class="tv-subbar">
+          <div class="tv-sub-left">
             <div class="tv-seg" id="studioRangeBar" title="Zaman aralığı">
               <button type="button" data-range="1mo">1A</button>
               <button type="button" data-range="3mo">3A</button>
               <button type="button" data-range="6mo">6A</button>
               <button type="button" data-range="1y" class="active">1Y</button>
             </div>
-            <div class="tv-sep"></div>
             <div class="tv-seg" id="studioTypeBar" title="Grafik tipi">
               <button type="button" data-ctype="candle" class="active">Mum</button>
               <button type="button" data-ctype="line">Çizgi</button>
             </div>
-            <div class="tv-sep"></div>
-            <button type="button" class="tv-btn tv-ai-btn" id="tvAiAnalyzeBtn" title="Seçili varlığı yapay zeka ile analiz et">AI Analiz</button>
+          </div>
+
+          <div class="tv-sub-right">
             <div class="tv-ind-wrap">
               <button type="button" class="tv-btn" id="tvIndBtn">ƒx İndikatörler</button>
               <div class="tv-ind-popover hidden" id="tvIndPopover">
                 <div class="tv-pop-title">Üst Katmanlar</div>
                 <label class="tv-pop-item"><input type="checkbox" id="ovEma20" checked /><span>EMA 20</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovSupertrend" checked /><span>Supertrend</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovVolProf" /><span>Volume Profile</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVol" checked /><span>Hacim</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovLevels" /><span>Destek / Direnç</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovSupertrend" /><span>Supertrend</span></label>
                 <label class="tv-pop-item"><input type="checkbox" id="ovBB" /><span>Bollinger Bantları</span></label>
                 <label class="tv-pop-item"><input type="checkbox" id="ovVwap" /><span>VWAP</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVolProf" /><span>Volume Profile</span></label>
                 <label class="tv-pop-item"><input type="checkbox" id="ovIchimoku" /><span>Ichimoku</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovVol" checked /><span>Hacim</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovLevels" checked /><span>Destek / Direnç</span></label>
                 <div class="tv-pop-title" style="margin-top:8px">Alt Panel</div>
                 <select id="studioSubPanel" class="tv-select" style="width:100%">
-                  <option value="none">Yok</option>
-                  <option value="macd" selected>MACD</option>
+                  <option value="none" selected>Yok (Temiz Grafik)</option>
                   <option value="rsi">RSI (14)</option>
+                  <option value="macd">MACD</option>
                   <option value="obv">OBV</option>
                   <option value="atr">ATR</option>
                 </select>
@@ -387,7 +404,7 @@
           </div>
         </div>
 
-        <!-- AI Anlık Teknik Analiz Kartı -->
+        <!-- AI Anlık Teknik Analiz Kartı (AI Analiz tıklanınca açılır) -->
         <div class="ai-verdict-box ai-verdict-top hidden" id="aiVerdictBox">
           <div class="ai-v-head">
             <span class="ai-v-tag">AI ANALİZ SONUCU</span>
@@ -409,7 +426,7 @@
           <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
         </div>
 
-        <!-- Ana Gövde: Sade Çizim Araçları + Grafik + Teknik Özet -->
+        <!-- Ana Gövde: İnce Çizim Şeridi + Ferah Grafik + Kompakt Teknik Özet -->
         <div class="tv-body">
           <aside class="tv-left-rail" id="drawToolBar" aria-label="Çizim araçları">
             <button type="button" class="tv-rail-btn active" data-tool="cursor" title="İmleç / Kaydır">⌖</button>
@@ -422,7 +439,7 @@
           </aside>
 
           <div class="tv-chart-stage">
-            <div class="tv-overlay-legend">
+            <div class="tv-stage-bar">
               <div class="tv-legend-row1">
                 <span class="tv-leg-sym" id="studioAssetTitle">—</span>
                 <span class="tv-leg-ohlc" id="studioOhlcInfo">—</span>
@@ -436,8 +453,8 @@
           </div>
 
           <aside class="tv-right-panel">
-            <div class="side-section">
-              <div class="side-label">Sabah Analizi</div>
+            <div class="side-card">
+              <div class="side-label">Teknik Skor</div>
               <div class="side-signal-row">
                 <span class="side-score" id="sideScore">—</span>
                 <span class="signal-badge neutral" id="sideSignal">—</span>
@@ -446,15 +463,15 @@
             </div>
 
             <div class="side-levels">
-              <div class="level-box buy"><span>Alım / Destek Bandı</span><strong id="sideSupport">—</strong></div>
-              <div class="level-box sell"><span>Satım / Direnç Bandı</span><strong id="sideResistance">—</strong></div>
+              <div class="level-box buy"><span>Alım / Destek</span><strong id="sideSupport">—</strong></div>
+              <div class="level-box sell"><span>Satım / Hedef</span><strong id="sideResistance">—</strong></div>
               <div class="level-box stop"><span>Stop Referansı</span><strong id="sideStop">—</strong></div>
             </div>
 
             <div class="side-metrics" id="sideMetrics"></div>
 
-            <div class="side-note-box">
-              <div class="side-label">Teknik Özet</div>
+            <div class="side-card side-note-box">
+              <div class="side-label">Özet Yorum</div>
               <p id="sideSummary">—</p>
             </div>
           </aside>
@@ -1392,7 +1409,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=82"></script>
-  <script src="/app.js?v=82"></script>
+  <script src="/chart_studio.js?v=83"></script>
+  <script src="/app.js?v=83"></script>
 </body>
 </html>
