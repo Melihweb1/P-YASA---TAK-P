@@ -4,7 +4,7 @@ services:
     env: docker
     plan: starter
     region: frankfurt
-    healthCheckPath: /api/auth/status
+    healthCheckPath: /api/ping
     envVars:
       - key: PIYASA_HOST
         value: 0.0.0.0

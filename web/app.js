@@ -383,8 +383,8 @@
   }
 
   async function fetchMeta() {
-    const res = await fetch("/api/meta");
-    if (!res.ok) return;
+    const res = await apiFetch("/api/meta", {}, 4);
+    if (!res || !res.ok || !isJsonResponse(res)) return false;
     const d = await res.json();
     state.tabs = d.tabs || [];
     state.dataVersion = d.data_version || state.dataVersion;
@@ -411,11 +411,12 @@
     applyAutoUi(d.auto, Boolean(d.refreshing || d.crypto_running || d.analysis_running));
     renderFilterBars();
     updateScopes();
+    return true;
   }
 
   async function fetchSummaryStrip() {
-    const res = await fetch("/api/assets?category=all&q=");
-    if (!res.ok) return;
+    const res = await apiFetch("/api/assets?category=all&q=", {}, 4);
+    if (!res || !res.ok || !isJsonResponse(res)) return false;
     const d = await res.json();
     state.allAssets = d.items || [];
     populateAssetSelects();
@@ -494,6 +495,7 @@
       updateConverter();
       updateAiDailyBrief();
     }
+    return true;
   }
 
   function computeMarketRegimeStats() {
@@ -3800,21 +3802,52 @@
   });
   if (el.backtestForm) el.backtestForm.addEventListener("submit", (e) => { e.preventDefault(); runBacktestUi(); });
 
-  async function apiFetch(url, opts = {}, retries = 1) {
+  function isJsonResponse(res) {
+    if (!res) return false;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    return ct.includes("application/json");
+  }
+
+  async function waitForServerReady(maxWaitMs = 45000) {
+    const deadline = Date.now() + maxWaitMs;
+    let attempt = 0;
+    while (Date.now() < deadline) {
+      attempt++;
+      try {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const killer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 8000) : null;
+        const res = await fetch(`/api/ping?wake=${Date.now()}`, {
+          cache: "no-store",
+          signal: ctrl ? ctrl.signal : undefined,
+        });
+        if (killer) clearTimeout(killer);
+        if (res.ok && isJsonResponse(res)) {
+          const d = await res.json().catch(() => null);
+          if (d && d.ok && d.ready !== false) return true;
+        }
+      } catch {}
+      await new Promise((r) => setTimeout(r, attempt < 6 ? 1500 : 2500));
+    }
+    return false;
+  }
+
+  async function apiFetch(url, opts = {}, retries = 2) {
     let lastErr = null;
     for (let i = 0; i <= retries; i++) {
       try {
         const res = await fetch(url, { cache: "no-store", ...opts });
         if (res.status === 401) { window.location.replace("/login.html"); return res; }
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && i < retries) {
-          await new Promise((r) => setTimeout(r, 700));
+        const retryableStatus = res.status === 502 || res.status === 503 || res.status === 504;
+        const nonJsonWarmup = res.ok && !isJsonResponse(res);
+        if ((retryableStatus || nonJsonWarmup) && i < retries) {
+          await new Promise((r) => setTimeout(r, Math.min(3000, 900 * (i + 1))));
           continue;
         }
         return res;
       } catch (err) {
         lastErr = err;
         if (i < retries) {
-          await new Promise((r) => setTimeout(r, 700));
+          await new Promise((r) => setTimeout(r, Math.min(3000, 900 * (i + 1))));
           continue;
         }
       }
@@ -5126,19 +5159,61 @@
     }
   });
 
-  // Eski Service Worker önbelleği varsa temizle (her zaman canlı sürüm gelsin)
+  // Ağ-öncelikli kurtarma Service Worker'ını kaydet (önbellek tutmaz, sadece 502/503/ağ hatasında uyanma ekranı gösterir)
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.getRegistrations().then((regs) => {
-      regs.forEach((r) => r.unregister().catch(() => {}));
-    }).catch(() => {});
+    navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
   }
   if ("caches" in window) {
     caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
   }
 
+  let _lastHiddenAt = 0;
+  let _resumeInFlight = false;
+  async function recoverOnResume() {
+    if (_resumeInFlight || document.hidden) return;
+    _resumeInFlight = true;
+    try {
+      const ready = await waitForServerReady(45000);
+      if (!ready) return;
+      await Promise.all([fetchMeta(), fetchSummaryStrip()]).catch(() => {});
+      state.lastBgMetaAt = Date.now();
+      state.lastBgStripAt = Date.now();
+      if (state.view === "markets" && state.category !== "funds") {
+        await fetchAssets(true).catch(() => {});
+      }
+    } finally {
+      _resumeInFlight = false;
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      _lastHiddenAt = Date.now();
+    } else if (_lastHiddenAt && Date.now() - _lastHiddenAt > 20000) {
+      recoverOnResume();
+    }
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) recoverOnResume();
+  });
+  window.addEventListener("online", () => {
+    recoverOnResume();
+  });
+
   async function init() {
     updateFundCompareBadge();
-    await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+    let ok = false;
+    try {
+      const [mOk, sOk] = await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+      ok = Boolean(mOk || sOk);
+    } catch {}
+    if (!ok) {
+      showToast("Sunucu uyanıyor, bağlanılıyor…");
+      const ready = await waitForServerReady(45000);
+      if (ready) {
+        await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+      }
+    }
     state.lastBgMetaAt = Date.now();
     state.lastBgStripAt = Date.now();
     await fetchAssets(true);
