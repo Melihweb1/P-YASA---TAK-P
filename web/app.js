@@ -382,10 +382,8 @@
     }
   }
 
-  async function fetchMeta() {
-    const res = await apiFetch("/api/meta", {}, 4);
-    if (!res || !res.ok || !isJsonResponse(res)) return false;
-    const d = await res.json();
+  function applyMetaPayload(d) {
+    if (!d) return false;
     state.tabs = d.tabs || [];
     state.dataVersion = d.data_version || state.dataVersion;
     state.analysisVersion = d.analysis_version || state.analysisVersion;
@@ -414,10 +412,22 @@
     return true;
   }
 
+  async function fetchMeta() {
+    const res = await apiFetch("/api/meta", {}, 4);
+    if (!res || !res.ok || !isJsonResponse(res)) return false;
+    const d = await res.json();
+    return applyMetaPayload(d);
+  }
+
   async function fetchSummaryStrip() {
     const res = await apiFetch("/api/assets?category=all&q=", {}, 4);
     if (!res || !res.ok || !isJsonResponse(res)) return false;
     const d = await res.json();
+    return applySummaryPayload(d);
+  }
+
+  function applySummaryPayload(d) {
+    if (!d) return false;
     state.allAssets = d.items || [];
     populateAssetSelects();
     const map = new Map(state.allAssets.map((x) => [x.symbol, x]));
@@ -1233,10 +1243,11 @@
 
     if (state.category === "all" || state.category === "fav") {
       const canReuseFunds = !qTrim && Array.isArray(state.allFundsCache) && state.allFundsCacheVer === state.fundsVersion;
+      const deferFundsInBg = state.category === "all" && !qTrim && !canReuseFunds;
       const tasks = [];
       if (!canReuseAssets) tasks.push(fetch(`/api/assets?${p}`));
       else tasks.push(Promise.resolve(null));
-      if (!canReuseFunds) {
+      if (!canReuseFunds && !deferFundsInBg) {
         const fp = new URLSearchParams({ category: "all", q: qTrim, sort: "investor_count", dir: "desc" });
         tasks.push(fetch(`/api/funds?${fp}`));
       } else {
@@ -1251,6 +1262,33 @@
       }
       if (canReuseFunds) {
         fundItems = state.allFundsCache;
+      } else if (deferFundsInBg) {
+        fundItems = Array.isArray(state.allFundsCache) ? state.allFundsCache : [];
+        if (!fetchAssets._bgFundsInFlight) {
+          fetchAssets._bgFundsInFlight = true;
+          fetch("/api/funds?category=all&q=&sort=investor_count&dir=desc", { cache: "no-store" })
+            .then((r) => (r.ok && isJsonResponse(r) ? r.json() : null))
+            .then((fd) => {
+              if (!fd) return;
+              const fList = fd.items || [];
+              state.allFundsCache = fList;
+              state.allFundsCacheVer = state.fundsVersion;
+              if (typeof fd.total_cached === "number" && fd.total_cached !== state.fundsCount) {
+                state.fundsCount = fd.total_cached;
+                renderFilterBars();
+              }
+              if (state.view === "markets" && state.category === "all" && !state.query.trim()) {
+                const isH = state.marketMode === "heatmap";
+                const grandNow = state.allAssets.length + fList.length;
+                if (el.resultCountText) {
+                  el.resultCountText.textContent = `${grandNow} toplam (${state.allAssets.length} piyasa · ${fList.length} fon)`;
+                }
+                if (!isH) renderUnifiedFundsSection(fList, fList.length, "");
+              }
+            })
+            .catch(() => {})
+            .finally(() => { fetchAssets._bgFundsInFlight = false; });
+        }
       } else if (resF && resF.ok) {
         const fd = await resF.json();
         fundItems = fd.items || [];
@@ -5167,6 +5205,68 @@
     caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
   }
 
+  const BOOT_CACHE_KEY = "piyasa_boot_cache_v1";
+
+  function saveBootCache(meta, assets) {
+    try {
+      if (!meta || !assets || !Array.isArray(assets.items) || !assets.items.length) return;
+      const lightMeta = {
+        tabs: meta.tabs,
+        last_updated: meta.last_updated,
+        funds_count: meta.funds_count,
+        crosscheck_summary: meta.crosscheck_summary,
+        auto: meta.auto,
+        active_alarm_count: meta.active_alarm_count,
+      };
+      // Sparkline noktalarını kısaltarak localStorage'ı hafif tut
+      const lightItems = assets.items.map((it) => ({
+        ...it,
+        sparkline: Array.isArray(it.sparkline) ? it.sparkline.slice(-16) : [],
+      }));
+      localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        meta: lightMeta,
+        assets: { items: lightItems },
+      }));
+    } catch {}
+  }
+
+  function hydrateBootCache() {
+    try {
+      const raw = localStorage.getItem(BOOT_CACHE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.savedAt || (Date.now() - parsed.savedAt) > 24 * 3600 * 1000) return false;
+      if (parsed.meta) applyMetaPayload(parsed.meta);
+      if (parsed.assets && Array.isArray(parsed.assets.items) && parsed.assets.items.length) {
+        applySummaryPayload(parsed.assets);
+        const label = CAT_LABELS[state.category] || state.category;
+        if (state.marketMode === "table") {
+          renderAssetRows(el.marketTbody, state.allAssets, "Kayıt yok");
+        }
+        if (el.resultCountText) {
+          const fc = state.fundsCount || 0;
+          el.resultCountText.textContent = fc
+            ? `${state.allAssets.length + fc} toplam (${state.allAssets.length} piyasa · ${fc} fon)`
+            : `${state.allAssets.length} varlık`;
+        }
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
+  async function fetchBootstrap() {
+    const res = await apiFetch("/api/bootstrap", {}, 4);
+    if (!res || !res.ok || !isJsonResponse(res)) return false;
+    const d = await res.json();
+    if (!d || (!d.meta && !d.assets)) return false;
+    if (d.meta) applyMetaPayload(d.meta);
+    if (d.assets) applySummaryPayload(d.assets);
+    saveBootCache(d.meta, d.assets);
+    return true;
+  }
+
   let _lastHiddenAt = 0;
   let _resumeInFlight = false;
   async function recoverOnResume() {
@@ -5175,7 +5275,10 @@
     try {
       const ready = await waitForServerReady(45000);
       if (!ready) return;
-      await Promise.all([fetchMeta(), fetchSummaryStrip()]).catch(() => {});
+      const bootOk = await fetchBootstrap().catch(() => false);
+      if (!bootOk) {
+        await Promise.all([fetchMeta(), fetchSummaryStrip()]).catch(() => {});
+      }
       state.lastBgMetaAt = Date.now();
       state.lastBgStripAt = Date.now();
       if (state.view === "markets" && state.category !== "funds") {
@@ -5202,22 +5305,29 @@
 
   async function init() {
     updateFundCompareBadge();
+    // Son görülen piyasa verilerini milisaniyeler içinde ekrana bas (sıfır bekleme)
+    hydrateBootCache();
     let ok = false;
     try {
-      const [mOk, sOk] = await Promise.all([fetchMeta(), fetchSummaryStrip()]);
-      ok = Boolean(mOk || sOk);
+      ok = await fetchBootstrap();
     } catch {}
+    if (!ok) {
+      try {
+        const [mOk, sOk] = await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+        ok = Boolean(mOk || sOk);
+      } catch {}
+    }
     if (!ok) {
       showToast("Sunucu uyanıyor, bağlanılıyor…");
       const ready = await waitForServerReady(45000);
       if (ready) {
-        await Promise.all([fetchMeta(), fetchSummaryStrip()]);
+        const bOk = await fetchBootstrap().catch(() => false);
+        if (!bOk) await Promise.all([fetchMeta(), fetchSummaryStrip()]);
       }
     }
     state.lastBgMetaAt = Date.now();
     state.lastBgStripAt = Date.now();
     await fetchAssets(true);
-    if (state.isAdmin) fetchDataHealth(false);
     setInterval(() => {
       if (!document.hidden && state.isAdmin) fetchDataHealth(false);
     }, 60000);
@@ -5227,12 +5337,15 @@
       }
     }, 15000);
     startLiveLoops();
-    // İlk Portföy tıklamasının anında açılması için arka planda sessizce ön-yükle
+    // Yönetici veri sağlığı ve Portföy ön-yüklemesini ilk çizimi yavaşlatmamak için kısa gecikmeyle başlat
+    setTimeout(() => {
+      if (!document.hidden && state.isAdmin) fetchDataHealth(false);
+    }, 2200);
     setTimeout(() => {
       if (!document.hidden && !state.paperSummary) {
         fetchPaperTrading(true);
       }
-    }, 1200);
+    }, 2800);
   }
   init().catch((err) => showToast(`Başlatma hatası: ${err.message}`));
 })();
