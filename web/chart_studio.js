@@ -1099,7 +1099,7 @@
       b.classList.add("active");
       renderSplitView(Number(b.dataset.split));
     }));
-    e.pngBtn.addEventListener("click", () => {
+    if (e.pngBtn) e.pngBtn.addEventListener("click", () => {
       const link = document.createElement("a");
       link.download = `${st.symbol}_${st.range}.png`;
       link.href = e.canvas.toDataURL("image/png");

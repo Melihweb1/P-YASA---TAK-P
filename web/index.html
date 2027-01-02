@@ -11,19 +11,14 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=78" />
+  <link rel="stylesheet" href="/styles.css?v=79" />
 </head>
 <body>
-  <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
-  <div class="ticker-tape" id="tickerTape" aria-label="Canlı piyasa şeridi">
-    <div class="ticker-track" id="tickerTrack"></div>
-  </div>
-
   <div class="app-shell">
     <!-- Sade Üst Bar -->
     <header class="topbar topbar-centered">
       <div class="topbar-title-row">
-        <button type="button" class="health-pill hidden" id="dataHealthBtn" title="Veri sağlığı, TEFAS tarihi ve çapraz doğrulama özeti">
+        <button type="button" class="health-pill hidden" id="dataHealthBtn" title="Veri sağlığı özeti">
           <span class="health-dot ok" id="dataHealthDot"></span>
           <span id="dataHealthLabel">Veri Sağlığı</span>
         </button>
@@ -31,7 +26,7 @@
           <span class="brand-dot" aria-hidden="true"></span>
           <h1>Piyasa Analiz Takip</h1>
         </div>
-        <div class="topbar-status" id="clockBadge" title="Arka planda canlı güncelleme ve çapraz doğrulama aktif">
+        <div class="topbar-status" id="clockBadge" title="Canlı piyasa akışı aktif">
           <span class="status-dot" id="statusDot"></span>
           <div class="pro-clock">
             <span class="pro-clock-time" id="liveClockTime">--:--:--</span>
@@ -50,8 +45,6 @@
           Alarmlar <span class="nav-badge hidden" id="navAlarmBadge">0</span>
         </button>
         <button type="button" class="nav-tab hidden" data-view="users" id="navUsersTab">Kullanıcılar</button>
-        <button type="button" class="nav-tab" data-view="news">Gündem</button>
-        <button type="button" class="nav-tab" data-view="edu">Eğitim</button>
       </nav>
     </header>
 
@@ -101,22 +94,15 @@
                 <button type="button" class="mkt-mode-btn active" data-mmode="table" title="Liste görünümü">≡ Liste</button>
                 <button type="button" class="mkt-mode-btn" data-mmode="heatmap" title="Isı haritası görünümü">▦ Isı</button>
               </div>
-              <div class="mkt-mode-switch hide-sm" id="marketDensityMode" role="group" aria-label="Satır yoğunluğu">
-                <button type="button" class="mkt-mode-btn active" data-mdens="cozy" title="Rahat görünüm">Rahat</button>
-                <button type="button" class="mkt-mode-btn" data-mdens="compact" title="Sıkı görünüm">Sıkı</button>
-              </div>
-              <button type="button" class="ghost-btn ai-cmp-open-btn" id="openAiCompareBtn" title="İki varlığı AI ile yan yana karşılaştır">⇄ Karşılaştır</button>
               <span class="result-meta mkt-count-pill" id="resultCountText">—</span>
             </div>
           </div>
 
-          <div class="smart-chips-row mkt-smart-strip" id="smartChipsRow" aria-label="Akıllı filtre örnekleri">
-            <span class="smart-chips-label">✦ Hızlı Filtre</span>
-            <button type="button" class="smart-chip" data-smart-q="yükselen coinler">Yükselen Coinler</button>
-            <button type="button" class="smart-chip" data-smart-q="düşen bist">Düşen BIST</button>
-            <button type="button" class="smart-chip" data-smart-q="%3 üstü">%3 Üstü</button>
-            <button type="button" class="smart-chip" data-smart-q="pozitif altın">Pozitif Altın</button>
+          <div class="smart-chips-row mkt-smart-strip" id="smartChipsRow" aria-label="Hızlı filtreler">
             <button type="button" class="smart-chip" data-smart-q="en çok yükselen">En Çok Yükselen</button>
+            <button type="button" class="smart-chip" data-smart-q="yükselen coinler">Yükselen Coinler</button>
+            <button type="button" class="smart-chip" data-smart-q="%3 üstü">%3 Üstü</button>
+            <button type="button" class="smart-chip" data-smart-q="düşen bist">Düşen BIST</button>
           </div>
 
           <!-- Fonlar alt filtreleri & canlı kod arama (sadece Fonlar seçiliyse görünür) -->
@@ -258,22 +244,17 @@
       </div>
     </section>
 
-    <!-- ============ 3) SABAH ANALİZİ & KARNE ============ -->
+    <!-- ============ 2) ANALİZ ============ -->
     <section class="view-pane hidden" id="view-analysis">
       <div class="section-head">
         <div>
-          <h2>Sabah Analizi</h2>
-          <p id="analysisMetaText">Her sabah 09:00'da otomatik güncellenir · Teknik gösterge referansıdır (yatırım tavsiyesi değildir).</p>
+          <h2>Yapay Zeka Analizi</h2>
+          <p id="analysisMetaText">Coin, BIST, Yabancı, Altın &amp; Döviz teknik skorları ve alım/satım bölgeleri</p>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn-solid" id="openAiCompareBtn2" style="padding:6px 13px;font-size:12px">⇄ AI Karşılaştır</button>
-          <div class="chip-stats" id="analysisStats"></div>
-        </div>
+        <div class="chip-stats" id="analysisStats"></div>
       </div>
 
-      <div class="kpi-row-4" id="backtestStrip"></div>
-
-      <!-- İki Vadeli Coin İndikatör Tarayıcısı (Kısa: Saatlik / Orta: 5-10 Gün) -->
+      <!-- Coin Hızlı Tarayıcı -->
       <div class="panel-card coin-scan-panel">
         <div class="coin-scan-head">
           <div>
@@ -281,12 +262,12 @@
               <div class="panel-title" style="margin-bottom:0">Coin İndikatör Tarayıcısı</div>
               <span class="btc-regime neutral" id="btcRegimeBadge">BTC: —</span>
             </div>
-            <p class="coin-scan-sub" id="coinScanMeta">Kısa Vade (Saatlik) ve Orta Vade (5–10 Gün) otomatik taranır · EMA20, Supertrend, MACD, RSI, Bollinger &amp; VWAP (YTD).</p>
+            <p class="coin-scan-sub" id="coinScanMeta">Her 5 dk otomatik güncellenir · EMA20, Supertrend, MACD, RSI &amp; VWAP</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <div class="seg-chips" id="coinTfChips">
-              <button type="button" class="sig-chip active" data-ctf="1h">Kısa Vade (Saatlik)</button>
-              <button type="button" class="sig-chip" data-ctf="1d">Orta Vade (5–10 Gün)</button>
+              <button type="button" class="sig-chip active" data-ctf="1h">Saatlik</button>
+              <button type="button" class="sig-chip" data-ctf="1d">Günlük</button>
             </div>
             <div class="seg-chips" id="coinActionChips">
               <button type="button" class="sig-chip active" data-cact="all">Tümü</button>
@@ -305,7 +286,7 @@
           <div class="search-box">
             <span class="search-icon">⌕</span>
             <span class="scope-badge" id="analysisScopeBadge">Tümü</span>
-            <input type="text" id="analysisSearchInput" autocomplete="off" spellcheck="false" placeholder="Seçili kategoride ara…" />
+            <input type="text" id="analysisSearchInput" autocomplete="off" spellcheck="false" placeholder="Varlık ara…" />
             <button class="clear-btn hidden" id="analysisClearBtn" type="button">✕</button>
           </div>
           <div class="seg-chips" id="signalChips">
@@ -339,34 +320,6 @@
           </table>
         </div>
       </div>
-
-      <!-- Strateji Backtest Simülatörü -->
-      <div class="panel-card" style="margin-top:12px">
-        <div class="coin-scan-head">
-          <div>
-            <div class="panel-title" style="margin-bottom:2px">Strateji Backtest Simülatörü</div>
-            <p class="coin-scan-sub">Geçmiş mum verisi üzerinde seçili indikatör stratejisini “Al-Tut” ile kıyaslar (%0.1 işlem komisyonu dahil · bilgi amaçlıdır).</p>
-          </div>
-          <form id="backtestForm" class="bt-controls">
-            <select id="btSymbolSelect" class="tv-select" style="min-width:120px"></select>
-            <select id="btStrategySelect" class="tv-select">
-              <option value="supertrend_ema">Supertrend + EMA 20</option>
-              <option value="ema_cross">EMA 12 / 26 Kesişim</option>
-              <option value="macd_trend">MACD Kesişim</option>
-              <option value="rsi_reversion">RSI Tepki (34 / 68)</option>
-            </select>
-            <select id="btRangeSelect" class="tv-select">
-              <option value="6mo">6 Ay</option>
-              <option value="1y" selected>1 Yıl</option>
-              <option value="2y">2 Yıl</option>
-            </select>
-            <input type="number" id="btCapitalInput" class="tv-select" value="10000" min="100" step="100" style="width:96px" title="Başlangıç sermayesi" />
-            <button type="submit" class="btn-solid" style="padding:6px 13px">Simüle Et</button>
-          </form>
-        </div>
-        <div class="kpi-row-4" id="btKpis"></div>
-        <div id="btChartWrap" class="bt-chart-wrap"><span style="color:var(--text-dim);font-size:12px">Bir varlık ve strateji seçip “Simüle Et”e tıkla.</span></div>
-      </div>
     </section>
 
     <!-- ============ 4) GRAFİK STÜDYOSU (TradingView Tarzı) ============ -->
@@ -399,63 +352,48 @@
               <button type="button" data-range="3mo">3A</button>
               <button type="button" data-range="6mo">6A</button>
               <button type="button" data-range="1y" class="active">1Y</button>
-              <button type="button" data-range="2y">2Y</button>
             </div>
             <div class="tv-sep"></div>
             <div class="tv-seg" id="studioTypeBar" title="Grafik tipi">
               <button type="button" data-ctype="candle" class="active">Mum</button>
               <button type="button" data-ctype="line">Çizgi</button>
-              <button type="button" data-ctype="area">Alan</button>
             </div>
             <div class="tv-sep"></div>
-            <button type="button" class="tv-btn tv-ai-btn" id="tvAiAnalyzeBtn" title="Seçili varlığı tüm indikatörlerle analiz et, çizgileri grafiğe çiz ve fikir ver">AI Analiz Yap</button>
+            <button type="button" class="tv-btn tv-ai-btn" id="tvAiAnalyzeBtn" title="Seçili varlığı yapay zeka ile analiz et">AI Analiz</button>
             <div class="tv-ind-wrap">
               <button type="button" class="tv-btn" id="tvIndBtn">ƒx İndikatörler</button>
               <div class="tv-ind-popover hidden" id="tvIndPopover">
                 <div class="tv-pop-title">Üst Katmanlar</div>
-                <label class="tv-pop-item"><input type="checkbox" id="ovEma20" checked /><span>EMA 20 <em class="tv-star">★</em></span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovSupertrend" checked /><span>Supertrend (10,3) <em class="tv-star">★</em></span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovVolProf" checked /><span>Volume Profile <em class="tv-star">★</em></span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovBB" /><span>Bollinger Bantları (20,2)</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovEma20" checked /><span>EMA 20</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovSupertrend" checked /><span>Supertrend</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVolProf" /><span>Volume Profile</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovBB" /><span>Bollinger Bantları</span></label>
                 <label class="tv-pop-item"><input type="checkbox" id="ovVwap" /><span>VWAP</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovIchimoku" /><span>Ichimoku Bulutu</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovVol" checked /><span>Hacim Çubukları</span></label>
-                <label class="tv-pop-item"><input type="checkbox" id="ovLevels" checked /><span>Otomatik Destek / Direnç</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovIchimoku" /><span>Ichimoku</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovVol" checked /><span>Hacim</span></label>
+                <label class="tv-pop-item"><input type="checkbox" id="ovLevels" checked /><span>Destek / Direnç</span></label>
                 <div class="tv-pop-title" style="margin-top:8px">Alt Panel</div>
                 <select id="studioSubPanel" class="tv-select" style="width:100%">
                   <option value="none">Yok</option>
-                  <option value="macd" selected>MACD (12, 26, 9)</option>
+                  <option value="macd" selected>MACD</option>
                   <option value="rsi">RSI (14)</option>
-                  <option value="obv">OBV (Hacim Akışı)</option>
-                  <option value="atr">ATR (14) Volatilite</option>
+                  <option value="obv">OBV</option>
+                  <option value="atr">ATR</option>
                 </select>
               </div>
             </div>
-            <button type="button" class="tv-icon-btn" id="studioResetViewBtn" title="Yakınlaştırmayı Sıfırla (Çift Tık)">⟲</button>
-            <select id="studioCompareSelect" class="tv-select hide-sm" title="% Performans karşılaştırması" style="max-width:120px">
-              <option value="">Kıyasla: Yok</option>
-            </select>
-            <div class="tv-seg" id="studioSplitBar" title="Çoklu Grafik Modu">
-              <button type="button" data-split="1" class="active">1×1</button>
-              <button type="button" data-split="2">2×1</button>
-              <button type="button" data-split="4">2×2</button>
-            </div>
-            <button type="button" class="tv-icon-btn" id="studioPngBtn" title="Grafiği PNG olarak indir">⇩</button>
+            <button type="button" class="tv-icon-btn" id="studioResetViewBtn" title="Yakınlaştırmayı Sıfırla">⟲</button>
             <button type="button" class="tv-icon-btn" id="studioFsBtn" title="Tam Ekran">⛶</button>
           </div>
         </div>
 
-        <!-- Çoklu Grafik (Split Screen) Alanı -->
-        <div class="split-grid hidden" id="studioSplitGrid"></div>
-
-        <!-- AI Anlık Teknik Analiz Kartı (Grafiğin hemen üstünde — her ekranda anında görünür!) -->
+        <!-- AI Anlık Teknik Analiz Kartı -->
         <div class="ai-verdict-box ai-verdict-top hidden" id="aiVerdictBox">
           <div class="ai-v-head">
             <span class="ai-v-tag">AI ANALİZ SONUCU</span>
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <button type="button" class="ai-v-paper-btn" id="aiSendToPaperBtn" title="Bu varlığı AI Stop ve Hedef değerleriyle Sanal Hesapta dene">Sanal Hesapta Dene →</button>
-              <button type="button" class="ai-v-clear" id="aiGuideToggleBtn">Neye göre?</button>
-              <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="AI çizgilerini temizle">Kapat</button>
+              <button type="button" class="ai-v-paper-btn" id="aiSendToPaperBtn" title="Bu varlığı Al / Sat panelinde aç">Al / Sat'ta Aç →</button>
+              <button type="button" class="ai-v-clear" id="aiClearLinesBtn" title="Kapat">Kapat</button>
             </div>
           </div>
           <div class="ai-v-top-row">
@@ -469,29 +407,18 @@
           <div class="score-track" style="margin:6px 0 9px"><div id="aiScoreFill" class="score-fill"></div></div>
           <div class="ai-v-levels ai-v-levels-4" id="aiVerdictLevels"></div>
           <ul class="ai-v-reasons" id="aiVerdictReasons"></ul>
-          <div class="ai-v-guide hidden" id="aiGuideBox">
-            <strong>Sistem nasıl karar verir? (Sade Anlatım)</strong>
-            <ul>
-              <li><b style="color:#0ecb81">ALINIR (66–100 puan):</b> Fiyatın yönü yukarı, ortalamaların üstünde ve aşırı şişmemiş. Risk/ödül dengesi uygun.</li>
-              <li><b style="color:#fcd535">BEKLE (42–65 puan):</b> Göstergeler kararsız (kimi yukarı kimi aşağı diyor). Acele etmeyip net yön beklemek daha güvenli.</li>
-              <li><b style="color:#f6465d">ALINMAZ (0–41 puan):</b> Düşüş baskısı güçlü veya fiyat çok yükselip şişmiş (tepeden alma riski). Şimdilik uzak durulur.</li>
-            </ul>
-            <p>Her analiz 6 göstergeyi birlikte puanlar: <b>Trend yönü</b>, <b>kısa vade gücü</b>, <b>şişme/ucuzluk durumu</b>, <b>hız (momentum)</b>, <b>ortalama maliyet</b> ve <b>bant sınırı</b>. Bilgi amaçlıdır; yatırım tavsiyesi değildir.</p>
-          </div>
         </div>
 
-        <!-- Ana Gövde: Sol Çizim Çubuğu + Grafik Tuvali + Sağ Analiz Paneli -->
+        <!-- Ana Gövde: Sade Çizim Araçları + Grafik + Teknik Özet -->
         <div class="tv-body">
           <aside class="tv-left-rail" id="drawToolBar" aria-label="Çizim araçları">
-            <button type="button" class="tv-rail-btn active" data-tool="cursor" title="İmleç / Kaydır (Sürükle)">⌖</button>
+            <button type="button" class="tv-rail-btn active" data-tool="cursor" title="İmleç / Kaydır">⌖</button>
             <button type="button" class="tv-rail-btn" data-tool="trend" title="Trend Çizgisi">／</button>
             <button type="button" class="tv-rail-btn" data-tool="hline" title="Yatay Destek / Direnç">―</button>
-            <button type="button" class="tv-rail-btn" data-tool="rect" title="Alım / Satım Bölgesi">▭</button>
-            <button type="button" class="tv-rail-btn" data-tool="fib" title="Fibonacci Düzeltmesi">≡</button>
-            <button type="button" class="tv-rail-btn" data-tool="measure" title="Fiyat / % Ölçüm Cetveli">⊿</button>
+            <button type="button" class="tv-rail-btn" data-tool="measure" title="Fiyat / % Ölçüm">⊿</button>
             <div class="tv-rail-sep"></div>
-            <button type="button" class="tv-rail-act" id="studioUndoBtn" title="Son çizimi geri al">↶</button>
-            <button type="button" class="tv-rail-act danger" id="studioClearBtn" title="Tüm çizimleri temizle">✕</button>
+            <button type="button" class="tv-rail-act" id="studioUndoBtn" title="Geri al">↶</button>
+            <button type="button" class="tv-rail-act danger" id="studioClearBtn" title="Temizle">✕</button>
           </aside>
 
           <div class="tv-chart-stage">
@@ -563,15 +490,13 @@
 
         <div class="paper-run-banner hidden" id="paperRunBanner"></div>
 
-        <!-- Sade Binance / Apple Stocks Alt Sekmeleri -->
         <div class="pro-subtabs" id="paperSubtabs" role="tablist" aria-label="Portföy bölümleri">
           <button type="button" class="pro-subtab active" data-ptab="positions">Pozisyonlar</button>
           <button type="button" class="pro-subtab" data-ptab="opportunities">🔔 Fırsatlar <span class="opp-tab-badge hidden" id="paperOppBadge">0</span></button>
           <button type="button" class="pro-subtab" data-ptab="trade">Al / Sat</button>
           <button type="button" class="pro-subtab" data-ptab="bot">Bot Ayarları</button>
-          <button type="button" class="pro-subtab" data-ptab="perf">Performans &amp; Lig</button>
           <button type="button" class="pro-subtab" data-ptab="history">Geçmiş</button>
-          <button type="button" class="pro-subtab" data-ptab="real">Gerçek Portföy</button>
+          <button type="button" class="pro-subtab" data-ptab="real">Gerçek</button>
         </div>
 
         <!-- Canlı Tüm Piyasalar Fırsat Radarı & Bildirim Merkezi -->
@@ -615,44 +540,6 @@
           </div>
           <div class="opp-history-list" id="oppHistoryList">
             <div class="pos-empty-card">Henüz fırsat bildirimi kaydı yok.</div>
-          </div>
-        </div>
-
-        <div class="paper-tab-pane hidden" data-ptab-pane="perf">
-          <div class="paper-perf-panel" id="paperPerfPanel">
-            <div class="paper-curve-box">
-              <div class="paper-perf-head">
-                <span>Bakiye Eğrisi (₺)</span>
-                <strong class="mono" id="paperCurveEnd">—</strong>
-              </div>
-              <div class="paper-curve-svg-wrap" id="paperEquityChart"></div>
-            </div>
-            <div class="paper-perf-stats" id="paperPerfStats"></div>
-          </div>
-
-          <!-- Sanal Lig (Liderlik Tablosu) -->
-          <div id="leaderboardCard" style="margin-top:12px">
-            <div class="po-head" style="margin-bottom:8px">
-              <div>
-                <div class="po-title">Sanal Lig — Risk Yönetimi Sıralaması</div>
-                <div style="font-size:11.2px;color:var(--text-dim);margin-top:2px">Yalnızca sanal % getiri görünür · Gerçek paranız kendi borsanızda kalır.</div>
-              </div>
-              <span class="scope-badge" id="lbCountBadge">—</span>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th style="width:48px">Sıra</th>
-                    <th>Kullanıcı</th>
-                    <th class="num">Getiri (%)</th>
-                    <th class="num hide-sm">Kazanma</th>
-                    <th class="num hide-sm">İşlem</th>
-                  </tr>
-                </thead>
-                <tbody id="leaderboardTbody"><tr><td colspan="5" class="table-message">Yükleniyor…</td></tr></tbody>
-              </table>
-            </div>
           </div>
         </div>
 
@@ -713,28 +600,6 @@
           </div>
 
           <div class="po-hint" id="paperOrderHint">Güncel canlı fiyattan hemen alım yapar (açık pozisyon varsa ortalamaya ekler).</div>
-
-          <!-- AI Risk Kalkanı & Pozisyon Boyutu Hesaplayıcı -->
-          <div class="risk-shield-box" id="riskShieldBox">
-            <div class="rs-head">
-              <div>
-                <strong>AI Risk Kalkanı</strong>
-                <span class="rs-sub">Önce burada risksiz dene, sonra kendi borsanda (Binance vb.) uygula</span>
-              </div>
-              <div class="rs-profiles" role="group" aria-label="Risk profili">
-                <button type="button" class="rs-prof-btn" data-riskpct="1">Muhafazakâr (%1)</button>
-                <button type="button" class="rs-prof-btn active" data-riskpct="2">Dengeli (%2)</button>
-                <button type="button" class="rs-prof-btn" data-riskpct="3">Agresif (%3)</button>
-              </div>
-            </div>
-            <div class="rs-metrics">
-              <div class="rs-metric"><span>Önerilen Maks. Tutar</span><strong class="mono" id="rsRecAmount">—</strong></div>
-              <div class="rs-metric"><span>Stop Olursa Maks. Zarar</span><strong class="mono" id="rsMaxLoss">—</strong></div>
-              <div class="rs-metric"><span>Portföy Yoğunluğu</span><strong class="mono" id="rsAllocPct">—</strong></div>
-              <button type="button" class="ghost-btn rs-apply-btn" id="rsApplyBtn">Tutarı Emire Yaz</button>
-            </div>
-            <div class="rs-warn hidden" id="rsWarnBox"></div>
-          </div>
 
           <form id="paperOrderForm" class="po-form" autocomplete="off">
             <div class="po-grid">
@@ -864,25 +729,32 @@
             </div>
           </div>
 
-          <!-- AI Portföy Risk Doktoru (Eşi ve benzeri olmayan anlık risk teşhisi) -->
-          <div class="risk-doctor-card" id="paperRiskDoctor"></div>
-
           <div>
-            <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar (Binance Spot · Canlı Veri)</div>
+            <div class="side-label" style="margin-bottom:8px">Açık Sanal Pozisyonlar</div>
             <div id="paperPositionsCards" class="pos-cards-grid"></div>
           </div>
         </div>
         </div>
         <div class="paper-tab-pane hidden" data-ptab-pane="history">
+          <div class="paper-perf-panel" id="paperPerfPanel" style="margin-bottom:12px">
+            <div class="paper-curve-box">
+              <div class="paper-perf-head">
+                <span>Bakiye Eğrisi (₺)</span>
+                <strong class="mono" id="paperCurveEnd">—</strong>
+              </div>
+              <div class="paper-curve-svg-wrap" id="paperEquityChart"></div>
+            </div>
+            <div class="paper-perf-stats" id="paperPerfStats"></div>
+          </div>
           <div>
-            <div class="side-label" style="margin-bottom:8px">İşlem Geçmişi (Emir Kayıtları)</div>
-            <div class="table-wrap" style="max-height:280px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
+            <div class="side-label" style="margin-bottom:8px">İşlem Geçmişi</div>
+            <div class="table-wrap" style="max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Tarih / Saat</th>
                     <th>Yön</th>
-                    <th>Coin</th>
+                    <th>Varlık</th>
                     <th class="num">Adet</th>
                     <th class="num">Fiyat</th>
                     <th class="num">Tutar / Kom. (₺)</th>
@@ -898,28 +770,19 @@
 
         <div class="paper-tab-pane hidden" data-ptab-pane="real">
           <div class="kpi-row-4" id="portfolioKpis"></div>
-          <div class="two-col-grid">
-            <div class="panel-card" style="background:#0d1015">
-              <div class="panel-title">Varlık Ekle</div>
-              <form class="inline-form-col" id="portfolioForm">
-                <div class="form-row-2">
-                  <label>Varlık<select id="pfSymbolSelect" required></select></label>
-                  <label>Adet / Miktar<input type="number" step="any" min="0.00000001" id="pfQtyInput" placeholder="örn: 10" required /></label>
-                </div>
-                <div class="form-row-2">
-                  <label>Alış Maliyeti<input type="number" step="any" min="0.00000001" id="pfCostInput" placeholder="örn: 310.50" required /></label>
-                  <label>Not<input type="text" id="pfNoteInput" placeholder="isteğe bağlı" /></label>
-                </div>
-                <button type="submit" class="btn-solid">Portföye Ekle</button>
-              </form>
-            </div>
-            <div class="panel-card" style="background:#0d1015">
-              <div class="panel-title">Dağılım</div>
-              <div class="donut-layout">
-                <canvas id="portfolioDonut" width="168" height="168"></canvas>
-                <div class="donut-legend" id="portfolioLegend"></div>
+          <div class="panel-card" style="background:#0d1015">
+            <div class="panel-title">Gerçek Portföye Varlık Ekle</div>
+            <form class="inline-form-col" id="portfolioForm">
+              <div class="form-row-2">
+                <label>Varlık<select id="pfSymbolSelect" required></select></label>
+                <label>Adet / Miktar<input type="number" step="any" min="0.00000001" id="pfQtyInput" placeholder="örn: 10" required /></label>
               </div>
-            </div>
+              <div class="form-row-2">
+                <label>Alış Maliyeti<input type="number" step="any" min="0.00000001" id="pfCostInput" placeholder="örn: 310.50" required /></label>
+                <label>Not<input type="text" id="pfNoteInput" placeholder="isteğe bağlı" /></label>
+              </div>
+              <button type="submit" class="btn-solid">Portföye Ekle</button>
+            </form>
           </div>
           <div class="table-card" style="margin-top:12px">
             <div class="table-wrap">
@@ -945,12 +808,12 @@
       </div>
     </section>
 
-    <!-- ============ 6) ALARMLAR ============ -->
+    <!-- ============ 5) ALARMLAR ============ -->
     <section class="view-pane hidden" id="view-alarms">
       <div class="section-head">
         <div>
           <h2>Alarmlar &amp; Bildirimler</h2>
-          <p>5 sn canlı coin ve 5 dk piyasa akışında otomatik kontrol edilir</p>
+          <p>Fiyat hedeflerin canlı takip edilir; hedefe ulaşınca sesli ve Telegram bildirimi gelir</p>
         </div>
       </div>
 
@@ -981,9 +844,8 @@
           <div class="panel-title">Bildirim Ayarları</div>
           <form class="inline-form-col" id="settingsForm">
             <div class="switch-row">
-              <label class="toggle-chip"><input type="checkbox" id="setWinToast" /><span>Windows Bildirim</span></label>
-              <label class="toggle-chip"><input type="checkbox" id="setSound" /><span>Ses</span></label>
-              <label class="toggle-chip"><input type="checkbox" id="setTgEnabled" /><span>Telegram</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="setSound" /><span>Sesli Uyarı</span></label>
+              <label class="toggle-chip"><input type="checkbox" id="setTgEnabled" /><span>Telegram Bildirimi</span></label>
             </div>
             <div class="form-row-2">
               <label>Bot Token<input type="password" id="setTgToken" placeholder="123456:ABC..." /></label>
@@ -1016,10 +878,13 @@
         </div>
       </div>
 
-      <!-- Güvenlik, 2FA & Giriş Günlüğü -->
-      <div class="two-col-grid" style="margin-top:12px">
-        <div class="panel-card">
-          <div class="panel-title">Güvenlik &amp; 2FA (AES-256-GCM · scrypt · TOTP)</div>
+      <!-- Sade Açılır-Kapanır Hesap & Güvenlik Kartı -->
+      <details class="panel-card clean-collapse" style="margin-top:12px">
+        <summary class="clean-collapse-sum">
+          <span>🔒 Hesap &amp; Güvenlik Ayarları (Şifre · 2FA · Çıkış)</span>
+          <span class="signal-badge neutral" id="totpStatusBadge">2FA Kapalı</span>
+        </summary>
+        <div style="margin-top:12px">
           <form class="inline-form-col" id="securityPwForm">
             <div class="form-row-2">
               <label>Mevcut Şifre<input type="password" id="secCurPw" autocomplete="current-password" required /></label>
@@ -1034,35 +899,23 @@
 
           <div class="totp-box">
             <div class="totp-row">
-              <span>İki Faktörlü Doğrulama (Google Authenticator / Authy)</span>
-              <span class="signal-badge neutral" id="totpStatusBadge">Kapalı</span>
-            </div>
-            <div class="btn-row" id="totpActionRow">
-              <button type="button" class="ghost-btn" id="totpPrepareBtn">2FA Kurulumunu Başlat</button>
-              <button type="button" class="ghost-btn danger hidden" id="totpDisableBtn">2FA Kapat</button>
+              <span>İki Faktörlü Doğrulama (Authenticator)</span>
+              <div class="btn-row" id="totpActionRow">
+                <button type="button" class="ghost-btn" id="totpPrepareBtn">2FA Aç</button>
+                <button type="button" class="ghost-btn danger hidden" id="totpDisableBtn">2FA Kapat</button>
+              </div>
             </div>
             <div class="hidden" id="totpSetupBox">
-              <p class="totp-hint">Authenticator uygulamana aşağıdaki anahtarı elle ekle, ardından ürettiği 6 haneli kodu gir:</p>
+              <p class="totp-hint">Authenticator uygulamana anahtarı ekle ve 6 haneli kodu gir:</p>
               <div class="url-copy-row" style="margin:6px 0"><code id="totpSecretText">—</code><button type="button" class="ghost-btn" id="totpCopyBtn">Kopyala</button></div>
               <div class="btn-row">
                 <input type="text" id="totpVerifyInput" maxlength="6" placeholder="6 haneli kod" style="width:140px;background:#0c0f16;border:1px solid var(--line-strong);color:#fff;border-radius:6px;padding:6px 10px;font-family:var(--font-mono)" />
-                <button type="button" class="btn-solid" id="totpEnableBtn" style="padding:6px 12px">Doğrula ve Aç</button>
+                <button type="button" class="btn-solid" id="totpEnableBtn" style="padding:6px 12px">Doğrula</button>
               </div>
             </div>
           </div>
         </div>
-
-        <div class="panel-card" id="auditLogCard">
-          <div class="panel-title">Son Giriş &amp; Güvenlik Günlüğü</div>
-          <div class="table-wrap" style="max-height:260px;overflow-y:auto">
-            <table class="data-table">
-              <thead><tr><th>Zaman</th><th>Olay</th><th>IP</th><th>Durum</th></tr></thead>
-              <tbody id="auditTbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
+      </details>
     </section>
 
     <!-- ============ 6b) KULLANICILAR (Sadece Admin) ============ -->
@@ -1091,341 +944,13 @@
       </div>
     </section>
 
-    <!-- ============ 7) GÜNDEM ============ -->
-    <section class="view-pane hidden" id="view-news">
-      <div class="section-head">
-        <div>
-          <h2>Gündem &amp; Takvim</h2>
-          <p>Bloomberg HT · Dünya · Ekonomim · CoinTelegraph</p>
-        </div>
-        <div class="seg-chips" id="newsCatChips">
-          <button type="button" class="sig-chip active" data-ncat="all">Tümü</button>
-          <button type="button" class="sig-chip" data-ncat="piyasa">Piyasa / TR</button>
-          <button type="button" class="sig-chip" data-ncat="coin">Kripto</button>
-        </div>
-      </div>
-
-      <!-- AI Günlük Piyasa Brifingi -->
-      <div class="ai-brief-card" id="aiDailyBriefCard"></div>
-
-      <div class="news-layout">
-        <div class="panel-card">
-          <div class="panel-title">Son Başlıklar</div>
-          <div class="news-list" id="newsList"></div>
-        </div>
-        <aside style="display:flex;flex-direction:column;gap:14px">
-          <div class="panel-card">
-            <div class="panel-title-row">
-              <div class="panel-title" style="margin-bottom:0">Ekonomik Takvim</div>
-              <div class="seg-chips" id="calRegionChips">
-                <button type="button" class="sig-chip active" data-calr="all">Tümü</button>
-                <button type="button" class="sig-chip" data-calr="tr">TR</button>
-                <button type="button" class="sig-chip" data-calr="global">ABD</button>
-                <button type="button" class="sig-chip" data-calr="coin">Kripto</button>
-              </div>
-            </div>
-            <div class="calendar-list" id="calendarList" style="margin-top:10px"></div>
-          </div>
-
-          <div class="panel-card">
-            <div class="panel-title">Hızlı Araçlar</div>
-            <div class="tool-block">
-              <div class="tool-sub-title">Canlı Döviz &amp; Altın Çevirici</div>
-              <div class="conv-grid">
-                <input type="number" id="convAmount" class="tv-select" value="1000" min="0" step="any" aria-label="Tutar" />
-                <select id="convFrom" class="tv-select" aria-label="Kaynak para birimi">
-                  <option value="TRY">TRY (₺)</option>
-                  <option value="USD" selected>USD ($)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="CHF">CHF (Fr)</option>
-                  <option value="GAU">Gram Altın</option>
-                </select>
-                <span class="conv-arrow">→</span>
-                <select id="convTo" class="tv-select" aria-label="Hedef para birimi">
-                  <option value="TRY" selected>TRY (₺)</option>
-                  <option value="USD">USD ($)</option>
-                  <option value="EUR">EUR (€)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="CHF">CHF (Fr)</option>
-                  <option value="GAU">Gram Altın</option>
-                </select>
-              </div>
-              <div class="conv-result" id="convResult">—</div>
-            </div>
-
-            <div class="tool-block" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
-              <div class="tool-sub-title">Fibonacci Seviye Hesaplayıcı</div>
-              <div class="fib-inputs">
-                <input type="number" id="fibHigh" class="tv-select" placeholder="Tepe fiyat" step="any" aria-label="Tepe fiyat" />
-                <input type="number" id="fibLow" class="tv-select" placeholder="Dip fiyat" step="any" aria-label="Dip fiyat" />
-              </div>
-              <div class="fib-grid" id="fibResult"><span style="font-size:11.5px;color:var(--text-dim)">Tepe ve dip gir → destek / direnç seviyeleri anında çıksın.</span></div>
-            </div>
-          </div>
-        </aside>
-      </div>
-    </section>
-
-    <!-- ============ 8) EĞİTİM AKADEMİSİ ============ -->
-    <section class="view-pane hidden" id="view-edu">
-      <div class="section-head">
-        <div>
-          <h2>Eğitim &amp; Risk Yönetimi Akademisi</h2>
-          <p>Yapay Zeka × İnsan Zekası · Herkesin anlayacağı sade dille yatırım, indikatör ve risk rehberi</p>
-        </div>
-      </div>
-
-      <div class="pro-subtabs" id="eduSubtabs" role="tablist" aria-label="Eğitim konuları">
-        <button type="button" class="pro-subtab active" data-etab="risk">Risk Yönetimi</button>
-        <button type="button" class="pro-subtab" data-etab="indicators">İndikatörler</button>
-        <button type="button" class="pro-subtab" data-etab="orders">Emir Çeşitleri</button>
-        <button type="button" class="pro-subtab" data-etab="psychology">Psikoloji &amp; Hatalar</button>
-        <button type="button" class="pro-subtab" data-etab="glossary">Araçlar &amp; Sözlük</button>
-      </div>
-
-      <!-- 1) RİSK YÖNETİMİ -->
-      <div class="edu-pane" data-etab-pane="risk">
-        <div class="edu-hero-card">
-          <h3>Risk Yönetimi Nedir?</h3>
-          <p>Borsada ve kriptoda para kazanmanın sırrı <strong>"her zaman doğru bilmek" değil</strong>, yanıldığında <strong>küçük kaybedip</strong> doğru bildiğinde <strong>büyük kazanmaktır</strong>. Profesyonel yatırımcıların %90'ı coin seçmekten önce <em>"Bu işlemde en fazla kaç ₺ kaybedebilirim?"</em> sorusunu cevaplar.</p>
-        </div>
-
-        <div class="edu-grid-2">
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KURAL 1</div>
-            <h4>%1 – %2 Risk Kuralı</h4>
-            <p>Tek bir işlemde stop olduğunda toplam paranızın en fazla <strong>%1 ile %2'sini</strong> kaybedecek şekilde miktar girin. Böylece art arda 10 kez yanılsanız bile paranızın %80–90'ı hâlâ güvende kalır.</p>
-            <div class="edu-example">Örnek: <strong>100.000 ₺</strong> bütçe · %2 risk = işlem başına maks. <strong>2.000 ₺</strong> zarar.</div>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KURAL 2</div>
-            <h4>Tek Varlığa Yüklenme (Çeşitlendirme)</h4>
-            <p>Tüm parayı tek bir coin veya hisseye yatırmak kumardır. Kötü bir haberde bütün birikimin eriyebilir. Tek varlığa genelde bütçenin en fazla <strong>%25–35'ini</strong> ayırmak daha dengelidir.</p>
-            <div class="edu-example">Örnek: <strong>100.000 ₺</strong> bütçeyi 3–5 farklı varlığa bölün, bir kısmı da nakitte beklesin.</div>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KURAL 3</div>
-            <h4>Risk / Ödül Oranı (En Az 1 : 2)</h4>
-            <p><strong>1 ₺</strong> kaybetmeyi göze alıyorsan hedefin en az <strong>2 ₺</strong> kazanç olmalıdır. Bu kuralda işlemlerinin yarısını (%50) kaybetsen bile uzun vadede net <strong>kârda</strong> çıkarsın!</p>
-            <div class="edu-example">Örnek: 5 işlem × (-1.000 ₺) = -5.000 ₺ · 5 işlem × (+2.000 ₺) = +10.000 ₺ → <strong>Net +5.000 ₺!</strong></div>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KURAL 4</div>
-            <h4>Zarar Büyüdükçe Kurtarmak Zorlaşır</h4>
-            <table class="edu-mini-table">
-              <thead><tr><th>Yaşanan Zarar</th><th class="num">Geri Dönmek İçin Gereken Kâr</th></tr></thead>
-              <tbody>
-                <tr><td class="text-red">-%10</td><td class="num mono"><strong>+%11,1</strong></td></tr>
-                <tr><td class="text-red">-%25</td><td class="num mono"><strong>+%33,3</strong></td></tr>
-                <tr><td class="text-red">-%50</td><td class="num mono"><strong>+%100,0</strong> (2 katı!)</td></tr>
-                <tr><td class="text-red">-%80</td><td class="num mono"><strong>+%400,0</strong> (5 katı!)</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- İnteraktif Pozisyon Boyutu Hesaplayıcı -->
-        <div class="panel-card edu-calc-card">
-          <div class="panel-title">Mini Hesaplayıcı — Kaç ₺ Girmeliyim?</div>
-          <div class="edu-calc-grid">
-            <label>Toplam Bütçen (₺)<input type="number" id="eduBudget" class="tv-select" value="100000" min="1000" step="1000" /></label>
-            <label>Göze Alınan Risk (%)
-              <select id="eduRiskPct" class="tv-select">
-                <option value="1">%1 (Muhafazakâr)</option>
-                <option value="2" selected>%2 (Dengeli)</option>
-                <option value="3">%3 (Agresif)</option>
-              </select>
-            </label>
-            <label>Stop-Loss Mesafesi (%)<input type="number" id="eduStopPct" class="tv-select" value="5" min="0.5" max="50" step="0.5" /></label>
-          </div>
-          <div class="edu-calc-result" id="eduCalcResult"></div>
-        </div>
-      </div>
-
-      <!-- 2) İNDİKATÖRLER -->
-      <div class="edu-pane hidden" data-etab-pane="indicators">
-        <div class="edu-hero-card">
-          <h3>İndikatörler Nedir &amp; Neden Kullanılır?</h3>
-          <p>İndikatörler geçmiş fiyat ve hacim verilerini sadeleştirip <strong>"yön yukarı mı, fiyat şişmiş mi, hız artıyor mu?"</strong> sorularını görmemizi sağlayan matematiksel araçlardır. Hiçbiri tek başına geleceği kesin bilmez; <strong>en doğrusu birkaçını birlikte okumaktır</strong> (uygulamadaki <strong>AI Analiz Yap</strong> butonu tam olarak bunu yapar!).</p>
-        </div>
-
-        <div class="edu-grid-2">
-          <div class="panel-card edu-card">
-            <div class="edu-tag">TREND</div>
-            <h4>EMA 20 (20 Günlük Üssel Ortalama)</h4>
-            <p><strong>Ne işe yarar?</strong> Son 20 mumun ağırlıklı ortalamasını çizerek kısa vadeli yönü gösterir.</p>
-            <p><strong>Nasıl okunur?</strong> Fiyat çizginin <em>üstündeyse</em> alıcılar güçlü; <em>altındaysa</em> satıcılar baskın.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">TREND</div>
-            <h4>Supertrend (10, 3)</h4>
-            <p><strong>Ne işe yarar?</strong> Ana trendin yukarı (yeşil) mı yoksa aşağı (kırmızı) mı olduğunu tek bakışta gösterir.</p>
-            <p><strong>Nasıl okunur?</strong> Yeşil çizgi fiyatın altındaysa yükseliş trendi; kırmızı çizgi üstündeyse düşüş trendi sürer.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">MOMENTUM</div>
-            <h4>RSI (14) — Aşırı Alım / Satım</h4>
-            <p><strong>Ne işe yarar?</strong> 0–100 arasında fiyatın çok şişip şişmediğini veya aşırı düşüp düşmediğini ölçer.</p>
-            <p><strong>Nasıl okunur?</strong> <strong>70 üstü</strong> aşırı yükselmiş (düzeltme riski) · <strong>30 altı</strong> çok düşmüş (tepki gelebilir) · <strong>45–65</strong> sağlıklı denge.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">MOMENTUM</div>
-            <h4>MACD (12, 26, 9)</h4>
-            <p><strong>Ne işe yarar?</strong> Hareketin hızını ve dönüş sinyallerini yakalar.</p>
-            <p><strong>Nasıl okunur?</strong> Çubuklar sıfırın üstüne geçip büyüyorsa yükseliş hızlanıyor; altına inip uzuyorsa düşüş güçleniyor.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">VOLATİLİTE</div>
-            <h4>Bollinger Bantları (20, 2)</h4>
-            <p><strong>Ne işe yarar?</strong> Fiyatın genelde hareket ettiği alt-üst kanalı çizer.</p>
-            <p><strong>Nasıl okunur?</strong> Bantlar çok daraldığında sert bir hareket yaklaşabilir. Fiyat üst banda dayanınca kâr satışı, alt bandında tepki gelebilir.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">MALİYET</div>
-            <h4>VWAP (Ortalama İşlem Maliyeti)</h4>
-            <p><strong>Ne işe yarar?</strong> Hacim ağırlıklı ortalama alış fiyatını gösterir — büyük kurumların takip ettiği kritik çizgidir.</p>
-            <p><strong>Nasıl okunur?</strong> Fiyat üstündeyse piyasa ortalama kârda; altındaysa baskı altında sayılır.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">RİSK</div>
-            <h4>ATR (14) — Dalgalanma Ölçeri</h4>
-            <p><strong>Ne işe yarar?</strong> Bir varlığın günde ortalama ne kadar zıpladığını ölçer.</p>
-            <p><strong>Nasıl kullanılır?</strong> Stop-loss koyarken ATR'den dar stop koyarsanız normal dalgalanmada bile erken stop olursunuz.</p>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">SEVİYE</div>
-            <h4>Destek, Direnç &amp; Hacim</h4>
-            <p><strong>Destek:</strong> Fiyatın düşerken durup alıcı bulduğu taban bölge.<br/><strong>Direnç:</strong> Yükselirken zorlandığı tavan bölge.<br/><strong>Hacim:</strong> Kırılım yüksek hacimle geliyorsa gerçek, düşük hacimle geliyorsa tuzak olabilir.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 3) EMİR ÇEŞİTLERİ -->
-      <div class="edu-pane hidden" data-etab-pane="orders">
-        <div class="edu-grid-2">
-          <div class="panel-card edu-card">
-            <div class="edu-tag">ANLIK</div>
-            <h4>Piyasa Emri (Market)</h4>
-            <p>O anki canlı fiyattan hemen alır veya satar. Hızlıdır ama sert hareketlerde ufak fiyat kayması olabilir.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag">SABIRLI</div>
-            <h4>Limit Emir</h4>
-            <p>İstediğin fiyatı yazarsın: <em>"BTC şu fiyata düşerse al"</em> veya <em>"şu fiyata çıkarsa sat"</em>. Daha iyi fiyat yakalamanı sağlar, duygusal hareketi engeller.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag">SİGORTA</div>
-            <h4>Stop-Loss (Zarar Kes)</h4>
-            <p>İşlem ters giderse belirlediğin fiyatta otomatik satıp büyük zararı engeller. <strong>"Kemer takmadan araba sürmemek"</strong> gibidir.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KÂR KORUMA</div>
-            <h4>Başabaş Stop (Break-Even)</h4>
-            <p>İşlem belirli bir kâra ulaşınca stop otomatik alış fiyatına (+ komisyon) taşınır. Artık o işlemden <strong>zarar etmen neredeyse imkânsız</strong> olur.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag">TAKİP</div>
-            <h4>İz Süren Stop (Trailing Stop)</h4>
-            <p>Fiyat yükseldikçe stop da arkasından yukarı çıkar; zirveden %3 gibi bir dönüş olursa otomatik satıp kazandığın kârı cebine koyar.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag">KADEME</div>
-            <h4>Kademeli Kâr Al (TP1 / TP2)</h4>
-            <p>Hepsini tek fiyatta satmak yerine yarısını ilk hedefte satıp kârı garantilersin, kalanını ana hedefe bırakırsın. Bu uygulamada bot bunu otomatik yapar.</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 4) PSİKOLOJİ & HATALAR -->
-      <div class="edu-pane hidden" data-etab-pane="psychology">
-        <div class="edu-grid-2">
-          <div class="panel-card edu-card">
-            <div class="edu-tag danger">TUZAK 1</div>
-            <h4>FOMO (Tepeden Fırsat Kaçırma Korkusu)</h4>
-            <p>Bir coin +%40 çıktı diye herkes alırken aceleyle atlamak genelde en tepeden almaya sebep olur. <strong>Fırsat hiç bitmez; sermaye biter.</strong></p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag danger">TUZAK 2</div>
-            <h4>İntikam İşlemi</h4>
-            <p>Zarar ettikten hemen sonra sinirle daha büyük girip <em>"hemen çıkarayım"</em> demek en hızlı kasa eritme yoludur. Günlük zarar limiti dolunca ekranı kapat.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag danger">TUZAK 3</div>
-            <h4>Stop Kaldırmak / "Nasıl Olsa Döner"</h4>
-            <p>Ufak zararı kabul etmeyip stop'u aşağı çekmek küçük yarayı kangrene çevirir. Zarar kesmek başarısızlık değil, profesyonellik belirtisidir.</p>
-          </div>
-          <div class="panel-card edu-card">
-            <div class="edu-tag danger">TUZAK 4</div>
-            <h4>Kârı Erken Kesip Zararda Beklemek</h4>
-            <p>+%2 kârı görünce hemen satıp -%30 zararı aylarca beklemek matematiği aleyhine çevirir. Kademeli kâr al ve Trailing Stop bu yüzden vardır.</p>
-          </div>
-        </div>
-
-        <div class="panel-card edu-check-card">
-          <div class="panel-title">İşlem Öncesi 5 Maddelik Kontrol Listesi</div>
-          <p class="edu-check-sub">Gerçek borsada alım yapmadan önce 5 kutuyu da kendine sorarak işaretle:</p>
-          <div class="edu-checklist" id="eduChecklist">
-            <label><input type="checkbox" /> <span>Grafikte <strong>AI Analiz Yap</strong> ve destek/direnç seviyelerini inceledim.</span></label>
-            <label><input type="checkbox" /> <span>Stop-loss seviyem belli — zararım bütçemin en fazla <strong>%1–%2</strong>'si.</span></label>
-            <label><input type="checkbox" /> <span>Hedef fiyatım stop mesafemin en az <strong>2 katı</strong> (Risk/Ödül ≥ 1:2).</span></label>
-            <label><input type="checkbox" /> <span>Acele, sinir veya "kaçırıyorum" (FOMO) duygusuyla hareket etmiyorum.</span></label>
-            <label><input type="checkbox" /> <span>Bu işlemde kaybetsem bile günlük hayatım ve uyku düzenim etkilenmez.</span></label>
-          </div>
-          <div class="edu-check-status" id="eduCheckStatus">0 / 5 tamamlandı</div>
-        </div>
-      </div>
-
-      <!-- 5) ARAÇLAR & SÖZLÜK -->
-      <div class="edu-pane hidden" data-etab-pane="glossary">
-        <div class="edu-grid-2">
-          <div class="panel-card edu-card">
-            <div class="edu-tag">ARAÇLAR</div>
-            <h4>Hangi Yatırım Aracı Nedir?</h4>
-            <ul class="edu-list">
-              <li><strong>BIST / ABD / Yabancı Hisse:</strong> Bir şirkete ortak olursun; temettü ve büyüme sağlar.</li>
-              <li><strong>Kripto (Coin):</strong> 7/24 işlem görür, yüksek oynaklık (hem fırsat hem risk!).</li>
-              <li><strong>TEFAS Fonları:</strong> Uzman yöneticilerin hisse/altın/tahvil sepetini senin yerine yönettiği araçlar.</li>
-              <li><strong>Altın &amp; Maden:</strong> Enflasyon ve kriz dönemlerinde güvenli liman olarak görülür.</li>
-              <li><strong>Döviz:</strong> Kur değişimine karşı koruma / sepet çeşitlendirmesi sağlar.</li>
-            </ul>
-          </div>
-
-          <div class="panel-card edu-card">
-            <div class="edu-tag">SÖZLÜK</div>
-            <h4>En Çok Duyacağın Terimler</h4>
-            <ul class="edu-list">
-              <li><strong>Boğa Piyasası:</strong> Fiyatların genel olarak yükseldiği iyimser dönem.</li>
-              <li><strong>Ayı Piyasası:</strong> Fiyatların genel olarak düştüğü temkinli dönem.</li>
-              <li><strong>Volatilite:</strong> Fiyatın ne kadar sert inip çıktığı (dalgalanma).</li>
-              <li><strong>Spread (Makas):</strong> Alış ve satış fiyatı arasındaki fark.</li>
-              <li><strong>Drawdown:</strong> Zirve bakiyeden görülen en büyük düşüş oranı.</li>
-              <li><strong>Valör (Fon):</strong> Fon alım/satım emrinin hesaba geçme günü.</li>
-              <li><strong>Kill-Switch:</strong> Günlük zarar limiti dolunca yeni alımı kapatan emniyet şalteri.</li>
-            </ul>
-          </div>
-        </div>
-        <div class="edu-disclaimer">Bu bölümdeki tüm içerikler yalnızca <strong>eğitim ve bilgilendirme</strong> amaçlıdır; sermaye piyasası mevzuatı kapsamında yatırım danışmanlığı veya al-sat tavsiyesi değildir.</div>
-      </div>
-    </section>
-
     <footer class="footer-note">
-      <p>Yapay Zeka × İnsan Zekası ile Risk Yönetimi · Binance · Truncgil TR · Yahoo Finance</p>
-      <p class="hide-sm"><kbd>/</kbd> ara · <kbd>Esc</kbd> temizle</p>
+      <p>Piyasa Analiz Takip · Canlı Piyasa &amp; AI Analiz</p>
+      <p class="hide-sm"><kbd>/</kbd> hızlı ara · <kbd>Esc</kbd> kapat</p>
     </footer>
   </div>
 
-  <!-- Mobil Alt Gezinme Çubuğu -->
+  <!-- Mobil Alt Gezinme Çubuğu (5 Temel Sekme) -->
   <nav class="mobile-bottom-nav" aria-label="Mobil menü">
     <button type="button" class="mnav-btn active" data-view="markets">Piyasa</button>
     <button type="button" class="mnav-btn" data-view="analysis">Analiz</button>
@@ -1433,8 +958,6 @@
     <button type="button" class="mnav-btn" data-view="portfolio">Portföy</button>
     <button type="button" class="mnav-btn" data-view="alarms">Alarm</button>
     <button type="button" class="mnav-btn hidden" data-view="users" id="mnavUsersTab">Kişiler</button>
-    <button type="button" class="mnav-btn" data-view="news">Gündem</button>
-    <button type="button" class="mnav-btn" data-view="edu">Eğitim</button>
   </nav>
 
   <!-- Fon İnceleme & Varlık Dağılımı Modal -->
@@ -1525,83 +1048,6 @@
     </div>
   </div>
 
-  <!-- Çapraz Doğrulama Modal -->
-  <div class="modal-backdrop hidden" id="verifyModal" role="dialog" aria-modal="true">
-    <div class="modal-panel">
-      <div class="modal-head">
-        <div>
-          <h3>Çapraz Kaynak Doğrulama</h3>
-          <p id="verifyMetaText">Binance ↔ CoinGecko · Yahoo Finance ↔ Truncgil TR · TR Altın ↔ Ons×USD/TRY</p>
-        </div>
-        <div class="btn-row">
-          <button type="button" class="ghost-btn" id="runVerifyNowBtn">Şimdi Kontrol</button>
-          <button type="button" class="modal-close" data-close="verifyModal">✕</button>
-        </div>
-      </div>
-      <div class="kpi-row-4" id="verifyKpis" style="margin:12px 0"></div>
-      <div class="table-wrap" style="max-height:55vh;overflow-y:auto">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Varlık</th>
-              <th>Ana Kaynak</th>
-              <th class="num">Fiyat A</th>
-              <th>2. Kaynak</th>
-              <th class="num">Fiyat B</th>
-              <th class="num">Sapma</th>
-              <th>Durum</th>
-            </tr>
-          </thead>
-          <tbody id="verifyTbody"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  <!-- Mobil Kurulum Modal -->
-  <div class="modal-backdrop hidden" id="mobileModal" role="dialog" aria-modal="true">
-    <div class="modal-panel" style="max-width:520px">
-      <div class="modal-head">
-        <div>
-          <h3>Telefonda Uygulama Gibi Kullan</h3>
-          <p>Bilgisayar ve telefon aynı Wi-Fi ağında olmalıdır.</p>
-        </div>
-        <button type="button" class="modal-close" data-close="mobileModal">✕</button>
-      </div>
-      <div id="mobileUrlsBox" class="mobile-urls-box">Yükleniyor…</div>
-      <div class="mobile-steps">
-        <p><strong>Android (Chrome):</strong> Adresi aç → sağ üst <code>⋮</code> menü → <strong>Ana ekrana ekle / Uygulamayı yükle</strong>.</p>
-        <p><strong>iPhone (Safari):</strong> Adresi aç → <strong>Paylaş</strong> simgesi → <strong>Ana Ekrana Ekle</strong>.</p>
-        <p class="muted">İstersen bilgisayar dışında da erişmek için Tailscale veya Cloudflare Tunnel ile özel HTTPS adresine bağlayabiliriz.</p>
-      </div>
-    </div>
-  </div>
-
-  <!-- AI Karşılaştırma Modu (Side-by-Side) Modalı -->
-  <div class="modal-backdrop hidden" id="aiCompareModal" role="dialog" aria-modal="true" aria-label="AI Karşılaştırma Modu">
-    <div class="modal-panel cmp-modal-panel">
-      <div class="modal-head">
-        <div>
-          <h3>⇄ AI Varlık Karşılaştırma</h3>
-          <p>İki varlığı günlük/haftalık performans, gün içi aralık, volatilite ve trend gücüyle yan yana karşılaştır</p>
-        </div>
-        <button type="button" class="modal-close" data-close="aiCompareModal">✕</button>
-      </div>
-      <div class="cmp-selectors">
-        <div class="cmp-sel-box">
-          <label for="cmpSelectA">Varlık A</label>
-          <select id="cmpSelectA" class="tv-select"></select>
-        </div>
-        <button type="button" class="ghost-btn cmp-swap-btn" id="cmpSwapBtn" title="Varlıkları yer değiştir">⇄</button>
-        <div class="cmp-sel-box">
-          <label for="cmpSelectB">Varlık B</label>
-          <select id="cmpSelectB" class="tv-select"></select>
-        </div>
-      </div>
-      <div id="cmpBody" class="cmp-body"></div>
-    </div>
-  </div>
-
   <!-- Sağdan Açılan Hızlı Önizleme Paneli (Drawer) -->
   <div class="drawer-backdrop hidden" id="quickPreviewBackdrop"></div>
   <aside class="preview-drawer hidden" id="quickPreviewDrawer" aria-label="Hızlı Varlık Önizleme">
@@ -1614,7 +1060,7 @@
     </div>
     <div class="drawer-body" id="drawerBody"></div>
     <div class="drawer-foot">
-      <button type="button" class="ghost-btn" id="drawerCompareBtn">⇄ Karşılaştır</button>
+      <button type="button" class="ghost-btn" id="drawerTradeBtn">⚡ Al / Sat</button>
       <button type="button" class="ghost-btn drawer-ai-btn" id="drawerAiBtn">✦ AI Analiz</button>
       <button type="button" class="btn-solid" id="drawerFullChartBtn">Tam Grafiğe Git →</button>
     </div>
@@ -1687,7 +1133,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=78"></script>
-  <script src="/app.js?v=78"></script>
+  <script src="/chart_studio.js?v=79"></script>
+  <script src="/app.js?v=79"></script>
 </body>
 </html>

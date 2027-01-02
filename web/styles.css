@@ -4065,4 +4065,37 @@ body {
   }
 }
 
+/* ============================================================================
+   v79 — SADELEŞTİRME & AÇILIR-KAPANIR GÜVENLİK KARTI
+   ============================================================================ */
+.clean-collapse {
+  padding: 13px 15px;
+}
+.clean-collapse-sum {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  user-select: none;
+}
+.clean-collapse-sum::-webkit-details-marker {
+  display: none;
+}
+.clean-collapse[open] .clean-collapse-sum {
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+@media (max-width: 680px) {
+  .mobile-bottom-nav .mnav-btn {
+    font-size: 11.8px;
+    padding: 10px 4px;
+  }
+}
+
+
 

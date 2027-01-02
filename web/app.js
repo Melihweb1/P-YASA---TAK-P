@@ -321,7 +321,6 @@
       if (state.paperSummary) renderPaperTrading(state.paperSummary, true);
       fetchPaperTrading(!state.paperSummary);
       fetchPortfolio();
-      fetchLeaderboard();
       if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities();
       if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
     }
@@ -1381,7 +1380,7 @@
       <div class="stat-chip"><span>Nötr</span><strong>${s.neutral ?? 0}</strong></div>
       <div class="stat-chip"><span>Dikkat</span><strong style="color:#fbbf24">${s.caution ?? 0}</strong></div>`;
     const bt = d.backtest || {};
-    el.backtestStrip.innerHTML = `
+    if (el.backtestStrip) el.backtestStrip.innerHTML = `
       <div class="kpi-card"><span>Takip Günü</span><strong>${bt.days_tracked ?? 0} gün</strong><small>${esc(bt.note || "")}</small></div>
       <div class="kpi-card"><span>İsabet Oranı</span><strong class="${bt.hit_rate >= 50 ? "text-green" : ""}">${bt.hit_rate != null ? `%${bt.hit_rate}` : "—"}</strong><small>${bt.evaluated ?? 0} sinyal</small></div>
       <div class="kpi-card"><span>Ort. Getiri</span><strong class="${bt.avg_return_pct >= 0 ? "text-green" : "text-red"}">${bt.avg_return_pct != null ? fmtPct(bt.avg_return_pct) : "—"}</strong><small>Pozitif sinyaller</small></div>
@@ -1444,6 +1443,7 @@
   }
 
   function drawPortfolioDonut(positions) {
+    if (!el.pfDonut || !el.pfLegend) return;
     const ctx = el.pfDonut.getContext("2d");
     const w = el.pfDonut.width, h = el.pfDonut.height, cx = w / 2, cy = h / 2, r = 66, inner = 42;
     ctx.clearRect(0, 0, w, h);
@@ -1470,13 +1470,17 @@
     const d = await res.json();
     const s = d.settings || {};
     state.soundEnabled = Boolean(s.sound_enabled);
-    el.setWinToast.checked = Boolean(s.windows_toast);
-    el.setSound.checked = Boolean(s.sound_enabled);
-    el.setTgEnabled.checked = Boolean(s.telegram_enabled);
-    el.setTgToken.value = "";
-    el.setTgToken.placeholder = s.telegram_token_set ? `Şifreli kayıtlı (${s.telegram_token_masked})` : "123456:ABC...";
-    el.setTgChatId.value = "";
-    el.setTgChatId.placeholder = s.telegram_chat_id_masked ? `Şifreli kayıtlı (${s.telegram_chat_id_masked})` : "987654321";
+    if (el.setWinToast) el.setWinToast.checked = Boolean(s.windows_toast);
+    if (el.setSound) el.setSound.checked = Boolean(s.sound_enabled);
+    if (el.setTgEnabled) el.setTgEnabled.checked = Boolean(s.telegram_enabled);
+    if (el.setTgToken) {
+      el.setTgToken.value = "";
+      el.setTgToken.placeholder = s.telegram_token_set ? `Şifreli kayıtlı (${s.telegram_token_masked})` : "123456:ABC...";
+    }
+    if (el.setTgChatId) {
+      el.setTgChatId.value = "";
+      el.setTgChatId.placeholder = s.telegram_chat_id_masked ? `Şifreli kayıtlı (${s.telegram_chat_id_masked})` : "987654321";
+    }
     const condLabels = { above: "Fiyat ≥", below: "Fiyat ≤", pct_up: "Günlük ≥ +%", pct_down: "Günlük ≤ -%" };
     const items = d.items || [];
     if (!items.length) {
@@ -1498,13 +1502,12 @@
   }
 
   async function fetchSecurityInfo() {
-    if (!el.auditTbody) return;
     const res = await fetch("/api/auth/security-info");
     if (!res.ok) return;
     const d = await res.json();
     const enabled = Boolean(d.totp_enabled);
     if (el.totpStatusBadge) {
-      el.totpStatusBadge.textContent = enabled ? "Aktif" : "Kapalı";
+      el.totpStatusBadge.textContent = enabled ? "2FA Aktif" : "2FA Kapalı";
       el.totpStatusBadge.className = `signal-badge ${enabled ? "buy_watch" : "neutral"}`;
     }
     if (el.totpPrepareBtn) el.totpPrepareBtn.classList.toggle("hidden", enabled);
@@ -1523,14 +1526,16 @@
     if (el.auditLogCard) el.auditLogCard.classList.toggle("hidden", !isAdm);
     if (isAdm) fetchAdminUsers();
 
-    const evLabels = { setup: "İlk Kurulum", login: "Giriş", login_2fa: "2FA Giriş", lockout: "IP Kilit", revoke_all: "Tüm Çıkış", "2fa_enable": "2FA Açıldı", "2fa_disable": "2FA Kapandı", user_add: "Hesap Eklendi", user_del: "Hesap Silindi" };
-    el.auditTbody.innerHTML = (d.audit_logs || []).map((l) => `
-      <tr>
-        <td style="font-size:11px;color:var(--text-dim);white-space:nowrap">${fmtTime(l.created_at)}</td>
-        <td>${esc(evLabels[l.event] || l.event)}</td>
-        <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">${esc(l.ip || "—")}</td>
-        <td><span class="signal-badge ${l.status === "ok" ? "buy_watch" : "caution"}">${esc(l.status)}</span></td>
-      </tr>`).join("") || `<tr><td colspan="4" class="table-message">Henüz kayıt yok.</td></tr>`;
+    if (el.auditTbody) {
+      const evLabels = { setup: "İlk Kurulum", login: "Giriş", login_2fa: "2FA Giriş", lockout: "IP Kilit", revoke_all: "Tüm Çıkış", "2fa_enable": "2FA Açıldı", "2fa_disable": "2FA Kapandı", user_add: "Hesap Eklendi", user_del: "Hesap Silindi" };
+      el.auditTbody.innerHTML = (d.audit_logs || []).map((l) => `
+        <tr>
+          <td style="font-size:11px;color:var(--text-dim);white-space:nowrap">${fmtTime(l.created_at)}</td>
+          <td>${esc(evLabels[l.event] || l.event)}</td>
+          <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">${esc(l.ip || "—")}</td>
+          <td><span class="signal-badge ${l.status === "ok" ? "buy_watch" : "caution"}">${esc(l.status)}</span></td>
+        </tr>`).join("") || `<tr><td colspan="4" class="table-message">Henüz kayıt yok.</td></tr>`;
+    }
   }
 
   function updateRiskShieldUI() {
@@ -3321,7 +3326,7 @@
         if (st.crosscheck_version && st.crosscheck_version !== state.crosscheckVersion) {
           state.crosscheckVersion = st.crosscheck_version;
           fetchMeta();
-          if (!el.verifyModal.classList.contains("hidden")) openVerifyModal();
+          if (el.verifyModal && !el.verifyModal.classList.contains("hidden")) openVerifyModal();
         }
         if (st.data_version && st.data_version !== state.dataVersion) {
           state.dataVersion = st.data_version;
@@ -3570,6 +3575,20 @@
     closeQuickDrawer();
     switchView("studio", s, true);
   });
+  document.getElementById("drawerTradeBtn")?.addEventListener("click", () => {
+    if (!state.drawerSymbol) return;
+    const s = state.drawerSymbol;
+    closeQuickDrawer();
+    switchView("portfolio");
+    const symInp = document.getElementById("paperOrderSym");
+    if (symInp) {
+      symInp.value = s;
+      symInp.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const sideBuy = document.getElementById("paperSideBuy");
+    if (sideBuy) sideBuy.click();
+    if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
+  });
   document.getElementById("drawerCompareBtn")?.addEventListener("click", () => {
     if (!state.drawerSymbol) return;
     const s = state.drawerSymbol;
@@ -3602,7 +3621,7 @@
   el.signalChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.signalChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.aSignal = c.dataset.sig; fetchAnalysis(); }));
   if (el.coinTfChips) el.coinTfChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.coinTfChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.coinTf = c.dataset.ctf; fetchCoinSignals(); }));
   if (el.coinActionChips) el.coinActionChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.coinActionChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.coinAction = c.dataset.cact; fetchCoinSignals(); }));
-  el.newsCatChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.newsCatChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.newsCat = c.dataset.ncat; fetchNews(); }));
+  if (el.newsCatChips) el.newsCatChips.querySelectorAll(".sig-chip").forEach((c) => c.addEventListener("click", () => { el.newsCatChips.querySelectorAll(".sig-chip").forEach((x) => x.classList.remove("active")); c.classList.add("active"); state.newsCat = c.dataset.ncat; fetchNews(); }));
 
   // Olay delegasyonu: dinamik olarak sortable olan HACİM başlığı da tıklanabilsin
   const marketHeadRow = document.querySelector("#marketTableCard thead tr");
@@ -3633,8 +3652,8 @@
   });
   el.setForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ windows_toast: el.setWinToast.checked, sound_enabled: el.setSound.checked, telegram_enabled: el.setTgEnabled.checked, telegram_token: el.setTgToken.value, telegram_chat_id: el.setTgChatId.value }) });
-    if (res.ok) { state.soundEnabled = el.setSound.checked; showToast("Kaydedildi."); }
+    const res = await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ windows_toast: Boolean(el.setWinToast?.checked), sound_enabled: Boolean(el.setSound?.checked), telegram_enabled: Boolean(el.setTgEnabled?.checked), telegram_token: el.setTgToken?.value || "", telegram_chat_id: el.setTgChatId?.value || "" }) });
+    if (res.ok) { state.soundEnabled = Boolean(el.setSound?.checked); showToast("Kaydedildi."); }
   });
   el.tgTestBtn.addEventListener("click", async () => {
     await fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ telegram_token: el.setTgToken.value, telegram_chat_id: el.setTgChatId.value, telegram_enabled: el.setTgEnabled.checked }) });
@@ -4978,8 +4997,8 @@
       if (tvsModal && !tvsModal.classList.contains("hidden")) { closeTvsModal(); return; }
       closeQuickDrawer();
       document.getElementById("aiCompareModal")?.classList.add("hidden");
-      el.verifyModal.classList.add("hidden");
-      el.mobileModal.classList.add("hidden");
+      if (el.verifyModal) el.verifyModal.classList.add("hidden");
+      if (el.mobileModal) el.mobileModal.classList.add("hidden");
       if (dhModal) dhModal.classList.add("hidden");
       if (pnlModal) pnlModal.classList.add("hidden");
       if (el.fundModal) el.fundModal.classList.add("hidden");
@@ -5023,7 +5042,6 @@
     setTimeout(() => {
       if (!document.hidden && !state.paperSummary) {
         fetchPaperTrading(true);
-        fetchLeaderboard();
       }
     }, 1200);
   }
