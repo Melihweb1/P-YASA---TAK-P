@@ -30,6 +30,7 @@ from crosscheck import run_cross_check
 from db import (
     add_or_update_position,
     compute_analysis_backtest,
+    count_active_alarms,
     count_funds,
     create_alarm,
     create_or_update_auth_user,
@@ -37,6 +38,7 @@ from db import (
     delete_auth_user,
     delete_position,
     delete_session,
+    filter_assets_list,
     get_asset_analysis,
     get_asset_history,
     get_auth_audit_logs,
@@ -47,6 +49,7 @@ from db import (
     get_latest_analysis_date,
     get_latest_coin_scan,
     get_meta,
+    get_meta_bundle,
     get_recent_coin_opportunities,
     get_settings,
     get_valid_session,
@@ -60,6 +63,7 @@ from db import (
     list_daily_health_reports,
     list_funds,
     list_portfolio_summary,
+    load_all_assets_raw,
     log_auth_event,
     query_analysis,
     query_assets,
@@ -136,7 +140,7 @@ STARTUP_ERROR: str | None = None
 AUTO_CONFIG = {
     "enabled": True,
     "full_interval_sec": 300,       # 203 varlık tam tur (~4 dk sürer) — 5 dk aralık Render CPU'yu boğmaz
-    "crypto_interval_sec": 5,       # Canlı coin + sanal bot TP/SL (hafif bellek içi önbellek)
+    "crypto_interval_sec": 10,      # Canlı coin + sanal bot TP/SL (Render CPU ve Turso yükünü yarıya indirir)
     "crosscheck_interval_sec": 600, # 10 dk çapraz doğrulama (rate-limit koruması)
     "coin_scan_interval_sec": 300,  # 5 dk sürekli alınabilir coin fırsat taraması (1H) + 30 dk'da bir 1D
     "funds_interval_sec": 3600,
@@ -158,9 +162,9 @@ REFRESH_STATE = {
     "funds_version": 1,
     "next_full_ts": time.time() + AUTO_CONFIG["full_interval_sec"],
     "next_crypto_ts": time.time() + AUTO_CONFIG["crypto_interval_sec"],
-    "next_crosscheck_ts": time.time() + 15,
-    "next_coin_scan_ts": time.time() + 15,
-    "next_funds_ts": time.time() + 8,
+    "next_crosscheck_ts": time.time() + 120,
+    "next_coin_scan_ts": time.time() + 45,
+    "next_funds_ts": time.time() + 90,
     "last_crypto_at": None,
     "active_port": 8080,
 }
@@ -246,6 +250,8 @@ def run_full_refresh_async(reason: str = "auto") -> bool:
                     REFRESH_STATE["alarm_version"] += 1
                 REFRESH_STATE["next_full_ts"] = time.time() + AUTO_CONFIG["full_interval_sec"]
                 REFRESH_STATE["next_crypto_ts"] = time.time() + AUTO_CONFIG["crypto_interval_sec"]
+            _trigger_warm_assets_refresh()
+            _trigger_warm_meta_refresh()
         except Exception as exc:
             with STATE_LOCK:
                 REFRESH_STATE["last_result"] = {"status": "failed", "error": str(exc)}
@@ -394,6 +400,8 @@ def run_crypto_refresh_sync() -> None:
             if fired:
                 REFRESH_STATE["alarm_version"] += 1
             REFRESH_STATE["next_crypto_ts"] = time.time() + AUTO_CONFIG["crypto_interval_sec"]
+        if updated > 0:
+            _trigger_warm_assets_refresh()
     except Exception:
         with STATE_LOCK:
             REFRESH_STATE["next_crypto_ts"] = time.time() + AUTO_CONFIG["crypto_interval_sec"]
@@ -718,31 +726,56 @@ _CACHE_LOCK = threading.Lock()
 _STATIC_CACHE: dict[tuple[str, float], tuple[bytes, bytes | None]] = {}
 _AUTH_SESSION_CACHE: dict[str, tuple[dict | None, float]] = {}
 _AUTH_USER_CACHE: dict[str, tuple[dict | None, float]] = {}
+_SESSION_TOUCHED_AT: dict[str, float] = {}
 _READ_CACHE: dict[tuple, tuple[object, float]] = {}
+_WARM_ASSETS: dict = {"items": None, "ver": -1, "ts": 0.0, "refreshing": False}
+_WARM_META: dict = {"base": None, "ts": 0.0, "refreshing": False}
 
 
 def _invalidate_auth_caches() -> None:
     with _CACHE_LOCK:
         _AUTH_SESSION_CACHE.clear()
         _AUTH_USER_CACHE.clear()
+        _SESSION_TOUCHED_AT.clear()
 
 
-def _cached_get_session(tok_hash: str) -> dict | None:
+def _touch_session_async(tok_hash: str) -> None:
     now = time.time()
     with _CACHE_LOCK:
-        hit = _AUTH_SESSION_CACHE.get(tok_hash)
-        if hit and hit[1] > now:
-            return hit[0]
-    sess = get_valid_session(tok_hash)
-    if sess:
+        last = _SESSION_TOUCHED_AT.get(tok_hash, 0.0)
+        if now - last < 300.0:
+            return
+        if len(_SESSION_TOUCHED_AT) > 256:
+            _SESSION_TOUCHED_AT.clear()
+        _SESSION_TOUCHED_AT[tok_hash] = now
+
+    def _w():
         try:
             touch_session(tok_hash)
         except Exception:
             pass
+
+    threading.Thread(target=_w, daemon=True).start()
+
+
+def _cached_get_session(tok_hash: str) -> dict | None:
+    now = time.time()
+    hit = None
+    with _CACHE_LOCK:
+        entry = _AUTH_SESSION_CACHE.get(tok_hash)
+        if entry and entry[1] > now:
+            hit = entry
+    if hit is not None:
+        if hit[0]:
+            _touch_session_async(tok_hash)
+        return hit[0]
+    sess = get_valid_session(tok_hash)
+    if sess:
+        _touch_session_async(tok_hash)
     with _CACHE_LOCK:
         if len(_AUTH_SESSION_CACHE) > 256:
             _AUTH_SESSION_CACHE.clear()
-        _AUTH_SESSION_CACHE[tok_hash] = (sess, now + (25.0 if sess else 3.0))
+        _AUTH_SESSION_CACHE[tok_hash] = (sess, now + (180.0 if sess else 3.0))
     return sess
 
 
@@ -757,8 +790,86 @@ def _cached_get_user(username: str) -> dict | None:
     with _CACHE_LOCK:
         if len(_AUTH_USER_CACHE) > 128:
             _AUTH_USER_CACHE.clear()
-        _AUTH_USER_CACHE[uname] = (u, now + 30.0)
+        _AUTH_USER_CACHE[uname] = (u, now + 180.0)
     return u
+
+
+def _refresh_warm_assets_now() -> list[tuple[dict, str]]:
+    with STATE_LOCK:
+        ver = REFRESH_STATE["data_version"]
+    items = load_all_assets_raw()
+    with _CACHE_LOCK:
+        _WARM_ASSETS["items"] = items
+        _WARM_ASSETS["ver"] = ver
+        _WARM_ASSETS["ts"] = time.time()
+        _WARM_ASSETS["refreshing"] = False
+    return items
+
+
+def _trigger_warm_assets_refresh() -> None:
+    with _CACHE_LOCK:
+        if _WARM_ASSETS["refreshing"]:
+            return
+        _WARM_ASSETS["refreshing"] = True
+
+    def _w():
+        try:
+            _refresh_warm_assets_now()
+        except Exception:
+            with _CACHE_LOCK:
+                _WARM_ASSETS["refreshing"] = False
+
+    threading.Thread(target=_w, daemon=True).start()
+
+
+def _get_warm_assets_raw() -> list[tuple[dict, str]]:
+    with STATE_LOCK:
+        ver = REFRESH_STATE["data_version"]
+    with _CACHE_LOCK:
+        items = _WARM_ASSETS["items"]
+        cached_ver = _WARM_ASSETS["ver"]
+        cached_ts = _WARM_ASSETS["ts"]
+    if items is not None:
+        if cached_ver != ver or (time.time() - cached_ts) > 60.0:
+            _trigger_warm_assets_refresh()
+        return items
+    return _refresh_warm_assets_now()
+
+
+def _refresh_warm_meta_now() -> dict:
+    base = get_meta_bundle(FILTER_TABS)
+    with _CACHE_LOCK:
+        _WARM_META["base"] = base
+        _WARM_META["ts"] = time.time()
+        _WARM_META["refreshing"] = False
+    return base
+
+
+def _trigger_warm_meta_refresh() -> None:
+    with _CACHE_LOCK:
+        if _WARM_META["refreshing"]:
+            return
+        _WARM_META["refreshing"] = True
+
+    def _w():
+        try:
+            _refresh_warm_meta_now()
+        except Exception:
+            with _CACHE_LOCK:
+                _WARM_META["refreshing"] = False
+
+    threading.Thread(target=_w, daemon=True).start()
+
+
+def _get_warm_meta_base() -> dict:
+    with _CACHE_LOCK:
+        base = _WARM_META["base"]
+        ts = _WARM_META["ts"]
+    if base is not None:
+        if (time.time() - ts) > 45.0:
+            _trigger_warm_meta_refresh()
+        return base
+    return _refresh_warm_meta_now()
 
 
 def _cache_get(key: tuple):
@@ -1307,28 +1418,21 @@ class AppHandler(BaseHTTPRequestHandler):
             send_json(self, payload)
             return
 
-        if path == "/api/meta":
+        if path == "/api/meta" or path == "/api/bootstrap":
             is_admin = self._is_admin(sess)
             st = get_public_status()
-            base_key = ("meta_base", st["data_version"], st["analysis_version"], st["crosscheck_version"], st["funds_version"])
-            base_meta = _cache_get(base_key)
-            if base_meta is None:
-                m = get_meta(FILTER_TABS)
-                cc = get_cross_checks_summary()
-                base_meta = {
-                    **m,
-                    "analysis_date": get_latest_analysis_date(),
-                    "funds_count": count_funds(),
-                    "crosscheck_summary": cc["summary"],
-                }
-                _cache_set(base_key, base_meta, ttl_sec=25.0)
+            base_meta = _get_warm_meta_base()
             alarm_key = ("alarm_cnt", sess["username"], st["alarm_version"])
             alarm_cnt = _cache_get(alarm_key)
             if alarm_cnt is None:
-                alarm_cnt = sum(1 for a in list_alarms(owner=sess["username"]) if a.get("active"))
-                _cache_set(alarm_key, alarm_cnt, ttl_sec=25.0)
+                alarm_cnt = count_active_alarms(sess["username"])
+                _cache_set(alarm_key, alarm_cnt, ttl_sec=30.0)
+            last_upd = base_meta.get("last_updated")
+            if st.get("last_crypto_at") and (not last_upd or st["last_crypto_at"] > last_upd):
+                last_upd = st["last_crypto_at"]
             meta = {
                 **base_meta,
+                "last_updated": last_upd,
                 "refreshing": st["running"],
                 "crypto_running": st["crypto_running"],
                 "analysis_running": st["analysis_running"],
@@ -1344,7 +1448,20 @@ class AppHandler(BaseHTTPRequestHandler):
                 "username": sess["username"],
                 "role": "admin" if is_admin else "user",
             }
-            send_json(self, meta)
+            if path == "/api/meta":
+                send_json(self, meta)
+                return
+            items = filter_assets_list(_get_warm_assets_raw(), category="all", search="", sort_by="default", sort_dir="asc")
+            send_json(self, {
+                "meta": meta,
+                "assets": {
+                    "category": "all",
+                    "q": "",
+                    "count": len(items),
+                    "data_version": st["data_version"],
+                    "items": items,
+                },
+            })
             return
 
         if path == "/api/network":
@@ -1477,12 +1594,14 @@ class AppHandler(BaseHTTPRequestHandler):
             sort_dir = sanitize_text(qs.get("dir", ["asc"])[0], 8)
             with STATE_LOCK:
                 ver = REFRESH_STATE["data_version"]
-            ckey = ("assets", ver, category, search, sort_by, sort_dir)
-            payload = _cache_get(ckey)
-            if payload is None:
-                items = query_assets(category=category, search=search, sort_by=sort_by, sort_dir=sort_dir)
-                payload = {"category": category, "q": search, "count": len(items), "data_version": ver, "items": items}
-                _cache_set(ckey, payload, ttl_sec=15.0)
+            items = filter_assets_list(
+                _get_warm_assets_raw(),
+                category=category,
+                search=search,
+                sort_by=sort_by,
+                sort_dir=sort_dir,
+            )
+            payload = {"category": category, "q": search, "count": len(items), "data_version": ver, "items": items}
             send_json(self, payload)
             return
 
@@ -2275,6 +2394,8 @@ def _bootstrap_app() -> None:
             init_db()
             STARTUP_ERROR = None
             APP_READY.set()
+            _trigger_warm_meta_refresh()
+            _trigger_warm_assets_refresh()
             try:
                 setup_state = "TAMAM" if has_auth_user() else "İLK GİRİŞTE"
                 print(
@@ -2299,6 +2420,8 @@ def _bootstrap_app() -> None:
             sync_catalog(build_catalog())
             with STATE_LOCK:
                 REFRESH_STATE["data_version"] += 1
+            _trigger_warm_assets_refresh()
+            _trigger_warm_meta_refresh()
             break
         except Exception as exc:
             print(f"[Başlatma] Katalog senkronu yeniden deneniyor ({sc_attempt}): {exc}", flush=True)
@@ -2312,12 +2435,14 @@ def _bootstrap_app() -> None:
     scheduler.start()
 
     try:
-        meta = get_meta(FILTER_TABS)
-        if meta["priced_count"] == 0:
+        meta = _get_warm_meta_base()
+        if meta.get("priced_count", 0) == 0:
             print("İlk çalıştırma: veritabanı boş, ilk piyasa verileri arka planda çekiliyor...", flush=True)
             run_fetch(verbose=True)
             with STATE_LOCK:
                 REFRESH_STATE["data_version"] += 1
+            _trigger_warm_assets_refresh()
+            _trigger_warm_meta_refresh()
     except Exception as exc:
         print(f"[Başlatma] İlk piyasa verisi çekim uyarısı: {exc}", flush=True)
 

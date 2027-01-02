@@ -893,6 +893,97 @@ def query_assets(
     return results
 
 
+def load_all_assets_raw() -> list[tuple[dict, str]]:
+    """Tüm varlık + son fiyat satırlarını tek sorguda çeker (bellek içi önbellek için)."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                a.symbol, a.name, a.categories, a.primary_category,
+                a.source, a.currency, a.search_text,
+                p.price, p.price_try, p.prev_close, p.change_abs, p.change_pct,
+                p.day_high, p.day_low, p.volume, p.sparkline,
+                p.is_calculated, p.updated_at
+            FROM assets a
+            LEFT JOIN latest_prices p ON a.symbol = p.symbol
+            """
+        ).fetchall()
+
+    out: list[tuple[dict, str]] = []
+    for r in rows:
+        cats = json.loads(r["categories"])
+        spark = []
+        if r["sparkline"]:
+            try:
+                spark = json.loads(r["sparkline"])
+            except Exception:
+                spark = []
+        item = {
+            "symbol": r["symbol"],
+            "name": r["name"],
+            "categories": cats,
+            "primary_category": r["primary_category"],
+            "source": r["source"],
+            "currency": r["currency"],
+            "price": r["price"],
+            "price_try": r["price_try"],
+            "prev_close": r["prev_close"],
+            "change_abs": r["change_abs"],
+            "change_pct": r["change_pct"],
+            "day_high": r["day_high"],
+            "day_low": r["day_low"],
+            "volume": r["volume"],
+            "sparkline": [pt.get("value") for pt in spark if pt.get("value") is not None],
+            "is_calculated": bool(r["is_calculated"]) if r["is_calculated"] is not None else False,
+            "updated_at": r["updated_at"],
+        }
+        out.append((item, r["search_text"] or ""))
+    return out
+
+
+def filter_assets_list(
+    raw_items: list[tuple[dict, str]],
+    category: str = "all",
+    search: str = "",
+    sort_by: str = "default",
+    sort_dir: str = "asc",
+) -> list[dict]:
+    """Bellekteki varlık önbelleğini veritabanına gitmeden kategori/arama/sıralama ile süzer."""
+    norm_q = normalize_tr(search)
+    cat = (category or "all").strip().lower()
+    tokens = norm_q.split() if norm_q else []
+
+    results = []
+    for item, st in raw_items:
+        if cat != "all" and cat not in item["categories"]:
+            continue
+        if tokens and not all(tok in st for tok in tokens):
+            continue
+        results.append(item)
+
+    reverse = (sort_dir or "asc").lower() == "desc"
+    order = {"bist30": 1, "bist100": 2, "coin": 3, "altin": 4, "doviz": 5, "abd": 6, "endeks": 7}
+
+    def sort_key(item: dict):
+        if sort_by == "price":
+            v = item.get("price_try") if item.get("price_try") is not None else item.get("price")
+            return (v is None, v if v is not None else 0.0)
+        if sort_by == "change_pct":
+            v = item.get("change_pct")
+            return (v is None, v if v is not None else 0.0)
+        if sort_by == "volume":
+            v = item.get("volume")
+            return (v is None, v if v is not None else 0.0)
+        if sort_by == "name":
+            return normalize_tr(item["name"])
+        if sort_by == "symbol":
+            return item["symbol"]
+        return (order.get(item["primary_category"], 99), item["symbol"])
+
+    results.sort(key=sort_key, reverse=reverse)
+    return results
+
+
 def get_asset_history(symbol: str) -> dict | None:
     sym = symbol.strip().upper()
     with get_conn() as conn:
@@ -999,6 +1090,86 @@ def get_meta(filter_tabs: list[dict]) -> dict:
         "total_assets": counts["all"],
         "recent_runs": [dict(r) for r in runs],
     }
+
+
+def count_active_alarms(owner: str) -> int:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS c FROM alarms WHERE owner = ? AND active = 1",
+            ((owner or "").strip().lower(),),
+        ).fetchone()
+    return int(row["c"]) if row and row["c"] is not None else 0
+
+
+def get_meta_bundle(filter_tabs: list[dict], owner: str | None = None) -> dict:
+    """/api/meta için tüm özet verilerini tek Turso pipeline isteğinde toplar."""
+    queries: list[tuple[str, tuple]] = [
+        ("SELECT categories FROM assets", ()),
+        ("SELECT MAX(updated_at) as last_updated, COUNT(*) as priced_count FROM latest_prices", ()),
+        (
+            """
+            SELECT started_at, finished_at, total_assets, succeeded, failed, status, notes
+            FROM fetch_runs
+            ORDER BY id DESC
+            LIMIT 5
+            """,
+            (),
+        ),
+        ("SELECT MAX(analysis_date) AS d FROM daily_analysis", ()),
+        ("SELECT COUNT(*) AS c FROM funds", ()),
+        ("SELECT status, COUNT(*) AS c, MAX(checked_at) AS last_at FROM cross_checks GROUP BY status", ()),
+    ]
+    if owner:
+        queries.append(("SELECT COUNT(*) AS c FROM alarms WHERE owner = ? AND active = 1", (owner.strip().lower(),)))
+
+    with get_conn() as conn:
+        cursors = run_queries(conn, queries)
+        rows = cursors[0].fetchall()
+        last_update_row = cursors[1].fetchone()
+        runs = cursors[2].fetchall()
+        an_row = cursors[3].fetchone()
+        fn_row = cursors[4].fetchone()
+        cc_rows = cursors[5].fetchall()
+        al_row = cursors[6].fetchone() if owner else None
+
+    counts = {"all": len(rows)}
+    for r in rows:
+        for c in json.loads(r["categories"]):
+            counts[c] = counts.get(c, 0) + 1
+
+    tabs_out = [{**t, "count": counts.get(t["id"], 0)} for t in filter_tabs]
+
+    cc_summary = {
+        "total": 0,
+        "verified": 0,
+        "warning": 0,
+        "divergent": 0,
+        "unavailable": 0,
+        "checked_at": None,
+    }
+    for r in cc_rows:
+        st = r["status"]
+        cnt = int(r["c"] or 0)
+        cc_summary["total"] += cnt
+        if st in cc_summary:
+            cc_summary[st] += cnt
+        lat = r["last_at"]
+        if lat and (cc_summary["checked_at"] is None or lat > cc_summary["checked_at"]):
+            cc_summary["checked_at"] = lat
+
+    out = {
+        "tabs": tabs_out,
+        "last_updated": last_update_row["last_updated"] if last_update_row else None,
+        "priced_count": last_update_row["priced_count"] if last_update_row else 0,
+        "total_assets": counts["all"],
+        "recent_runs": [dict(r) for r in runs],
+        "analysis_date": an_row["d"] if an_row else None,
+        "funds_count": int(fn_row["c"]) if fn_row and fn_row["c"] is not None else 0,
+        "crosscheck_summary": cc_summary,
+    }
+    if owner:
+        out["active_alarm_count"] = int(al_row["c"]) if al_row and al_row["c"] is not None else 0
+    return out
 
 
 def upsert_ohlc_rows(conn: sqlite3.Connection, symbol: str, candles: list[dict], currency: str) -> None:
