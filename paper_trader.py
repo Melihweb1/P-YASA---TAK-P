@@ -10,7 +10,14 @@ import time
 from datetime import datetime, timezone
 
 from alarms import push_custom_alert
-from db import get_conn, get_latest_coin_scan, get_latest_price_value, get_latest_prices_map, run_queries
+from db import (
+    get_asset_analysis,
+    get_conn,
+    get_latest_coin_scan,
+    get_latest_price_value,
+    get_latest_prices_map,
+    run_queries,
+)
 from fetcher import _get_cached_usd_try, get_live_crypto_price, get_live_crypto_prices
 
 _PAPER_LOCK = threading.RLock()
@@ -50,29 +57,286 @@ def _get_usd_try() -> float:
     return float(val) if val and float(val) > 0 else 50.0
 
 
+def _curr_sym(currency: str | None) -> str:
+    c = str(currency or "USD").upper()
+    if c == "TRY":
+        return "₺"
+    if c == "USD":
+        return "$"
+    if c == "EUR":
+        return "€"
+    if c == "GBP":
+        return "£"
+    return c
+
+
+def _fmt_native(val: float, currency: str | None) -> str:
+    cs = _curr_sym(currency)
+    if cs == "₺":
+        return f"{float(val):,.4g} ₺" if float(val) < 1 else f"{float(val):,.2f} ₺"
+    return f"{cs}{float(val):,.4f}" if float(val) < 10 else f"{cs}{float(val):,.2f}"
+
+
+def _canonical_symbol(symbol: str) -> str:
+    s = (symbol or "").upper().strip()
+    if not s:
+        return ""
+    if s.endswith("-USD"):
+        s = s[:-4]
+    elif s.endswith(".IS"):
+        s = s[:-3]
+    return s
+
+
+def _get_assets_meta_map(symbols: list[str]) -> dict[str, dict]:
+    """Verilen semboller için assets + latest_prices bilgisini (para birimi, kategori, fiyat) döner."""
+    raw = sorted({(s or "").upper().strip() for s in symbols if s and str(s).strip()})
+    if not raw:
+        return {}
+    expanded = set(raw)
+    for s in raw:
+        expanded.add(_canonical_symbol(s))
+        expanded.add(f"{s}.IS")
+        expanded.add(f"{s}-USD")
+    q_syms = sorted(expanded)
+    placeholders = ",".join("?" for _ in q_syms)
+    out: dict[str, dict] = {}
+    with get_conn() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT a.symbol, a.name, a.currency, a.primary_category,
+                   l.price, l.price_try, l.change_pct, l.day_low, l.day_high
+            FROM assets a
+            LEFT JOIN latest_prices l ON UPPER(a.symbol) = UPPER(l.symbol)
+            WHERE UPPER(a.symbol) IN ({placeholders})
+            """,
+            tuple(q_syms),
+        ).fetchall()
+    by_upper = {str(r["symbol"]).upper(): dict(r) for r in rows}
+    for s in raw:
+        row = by_upper.get(s) or by_upper.get(_canonical_symbol(s)) or by_upper.get(f"{s}.IS") or by_upper.get(f"{s}-USD")
+        if row:
+            out[s] = row
+    return out
+
+
+def _get_asset_fx_to_try(symbol: str, meta_map: dict[str, dict] | None = None, usd_try: float | None = None) -> tuple[float, str]:
+    """Varlığın kendi para biriminden TL'ye dönüşüm çarpanını ve para birimini döner."""
+    sym = (symbol or "").upper().strip()
+    meta = (meta_map or {}).get(sym)
+    if meta is None and sym:
+        meta = _get_assets_meta_map([sym]).get(sym)
+    curr = str((meta or {}).get("currency") or "USD").upper()
+    if curr == "TRY":
+        return 1.0, "TRY"
+    if curr == "USD":
+        return float(usd_try if (usd_try and usd_try > 0) else _get_usd_try()), "USD"
+    # EUR / GBP / diğer dövizler: price_try / price oranından hesapla
+    if meta and meta.get("price") and meta.get("price_try") and float(meta["price"]) > 0 and float(meta["price_try"]) > 0:
+        return float(meta["price_try"]) / float(meta["price"]), curr
+    return float(usd_try if (usd_try and usd_try > 0) else _get_usd_try()), curr
+
+
 def _get_live_coin_price(symbol: str, max_age_sec: float = 3.0) -> float | None:
+    """Tüm varlık sınıfları için (Coin -> canlı Binance, BIST/Altın/Döviz/Yabancı -> latest_prices) fiyat döner."""
     sym = (symbol or "").upper().strip()
     if not sym:
         return None
-    live = get_live_crypto_price(sym, max_age_sec=max_age_sec)
-    if live and live > 0:
-        return float(live)
-    db_val = get_latest_price_value(sym)
+    meta = _get_assets_meta_map([sym]).get(sym)
+    cat = str((meta or {}).get("primary_category") or "").lower()
+    if not meta or cat == "coin":
+        live = get_live_crypto_price(_canonical_symbol(sym), max_age_sec=max_age_sec)
+        if live and live > 0:
+            return float(live)
+    if meta and meta.get("price") is not None and float(meta["price"]) > 0:
+        return float(meta["price"])
+    db_val = get_latest_price_value(sym) or get_latest_price_value(_canonical_symbol(sym))
     return float(db_val) if db_val and float(db_val) > 0 else None
 
 
 def _get_live_coin_prices(symbols: list[str], max_age_sec: float = 3.0) -> tuple[dict[str, float], str | None, str | None]:
-    clean = sorted({(s or "").upper().strip() for s in symbols if s and s.strip()})
+    """Çoklu varlık fiyat haritası (Coin -> Binance canlı, BIST/Altın/Döviz/Yabancı -> DB latest_prices)."""
+    clean = sorted({(s or "").upper().strip() for s in symbols if s and str(s).strip()})
     if not clean:
         return {}, None, None
-    prices, updated_at, source = get_live_crypto_prices(clean, max_age_sec=max_age_sec)
+    meta_map = _get_assets_meta_map(clean)
+    coin_syms = []
+    prices: dict[str, float] = {}
+    for s in clean:
+        m = meta_map.get(s)
+        if not m or str(m.get("primary_category") or "").lower() == "coin":
+            coin_syms.append(s)
+        elif m.get("price") is not None and float(m["price"]) > 0:
+            prices[s] = float(m["price"])
+
+    updated_at, source = None, "Piyasa"
+    if coin_syms:
+        c_prices, updated_at, source = get_live_crypto_prices(coin_syms, max_age_sec=max_age_sec)
+        for s, v in c_prices.items():
+            if v and v > 0:
+                prices[s] = float(v)
+
     missing = [s for s in clean if s not in prices or not prices[s]]
     if missing:
-        db_map = get_latest_prices_map(missing)
-        for s, val in db_map.items():
-            if val and val > 0:
-                prices[s] = float(val)
+        for s in missing:
+            m = meta_map.get(s)
+            if m and m.get("price") is not None and float(m["price"]) > 0:
+                prices[s] = float(m["price"])
+        still_missing = [s for s in missing if s not in prices]
+        if still_missing:
+            db_map = get_latest_prices_map(still_missing)
+            for s, val in db_map.items():
+                if val and val > 0:
+                    prices[s] = float(val)
     return prices, updated_at, source
+
+
+def get_asset_price_and_ai_verdict(symbol: str) -> dict:
+    """
+    Herhangi bir varlık (Coin, BIST, Yabancı Hisse, Altın, Döviz, Endeks) için
+    canlı fiyat + para birimi + net AI 'ALINIR / ALINMAZ / BEKLE' yorumu döndürür.
+    """
+    raw_sym = (symbol or "").upper().strip()
+    meta_map = _get_assets_meta_map([raw_sym])
+    meta = meta_map.get(raw_sym)
+    sym = str(meta["symbol"]).upper() if meta else raw_sym
+    name = str(meta["name"]) if meta else sym
+    category = str(meta.get("primary_category") or "coin").lower() if meta else "coin"
+    usd_try = _get_usd_try()
+    fx_to_try, currency = _get_asset_fx_to_try(raw_sym, meta_map=meta_map, usd_try=usd_try)
+
+    price = _get_live_coin_price(sym, max_age_sec=3.0)
+    price_try = round(price * fx_to_try, 4) if (price and price > 0) else None
+    change_pct = float(meta["change_pct"]) if (meta and meta.get("change_pct") is not None) else None
+
+    # 1) Coin ise önce taze coin_signals (1h) taramasına bak
+    coin_sig = None
+    if category == "coin":
+        try:
+            scan_1h = get_latest_coin_scan(action_filter="all", timeframe="1h").get("items", [])
+            coin_sig = next((x for x in scan_1h if str(x.get("symbol") or "").upper() in (sym, _canonical_symbol(sym))), None)
+        except Exception:
+            coin_sig = None
+
+    # 2) Tüm varlıklar için daily_analysis teknik analizini çek
+    da = get_asset_analysis(sym) or get_asset_analysis(_canonical_symbol(sym))
+
+    action = "wait"
+    verdict = "BEKLE"
+    score = 50.0
+    rsi14 = None
+    stop_price = None
+    target_price = None
+    rr_ratio = None
+    comment = ""
+    warnings: list[str] = []
+
+    if coin_sig:
+        score = float(coin_sig.get("score") or 50.0)
+        rsi14 = float(coin_sig["rsi14"]) if coin_sig.get("rsi14") is not None else None
+        stop_price = float(coin_sig["stop_price"]) if coin_sig.get("stop_price") else None
+        target_price = float(coin_sig["target_price"]) if coin_sig.get("target_price") else None
+        raw_act = str(coin_sig.get("action") or "wait").lower()
+        st_dir = coin_sig.get("supertrend_dir")
+        macd_h = coin_sig.get("macd_hist")
+        rsn = str(coin_sig.get("reasons") or "").strip()
+
+        if rsi14 is not None and rsi14 >= 68.0:
+            warnings.append(f"RSI {rsi14:.0f} ile aşırı alım/FOMO bölgesinde")
+        if st_dir is not None and int(st_dir) < 0:
+            warnings.append("Supertrend düşüş yönünde")
+        if macd_h is not None and float(macd_h) < 0:
+            warnings.append("MACD momentum negatif")
+
+        if raw_act == "buy" and not warnings:
+            action, verdict = "buy", "ALINIR"
+            comment = f"Çoklu indikatör alım onayı güçlü (Skor {score:.0f}/100). {rsn}. Kademeli giriş + Kâr Kilidi ile uygun."
+        elif raw_act == "sell" or score <= 38.0 or (rsi14 is not None and rsi14 >= 72.0):
+            action, verdict = "avoid", "ALINMAZ"
+            w_txt = " · ".join(warnings) if warnings else (rsn or "Satış baskısı baskın")
+            comment = f"Şu an giriş riskli (Skor {score:.0f}/100): {w_txt}. Düşüş/düzeltme bitmeden alım önerilmez."
+        else:
+            action, verdict = "wait", "BEKLE"
+            w_txt = f" Dikkat: {', '.join(warnings)}." if warnings else ""
+            comment = f"Sinyaller karmaşık (Skor {score:.0f}/100). {rsn}.{w_txt} Net kırılım veya destek testi beklenmeli."
+    elif da:
+        score = float(da.get("score") or 50.0)
+        rsi14 = float(da["rsi14"]) if da.get("rsi14") is not None else None
+        stop_price = float(da["stop_ref"]) if da.get("stop_ref") else None
+        target_price = float(da["resistance_high"] or da.get("resistance_low") or 0) or None
+        rr_ratio = float(da["rr_ratio"]) if da.get("rr_ratio") is not None else None
+        sma20 = float(da["sma20"]) if da.get("sma20") is not None else None
+        sma50 = float(da["sma50"]) if da.get("sma50") is not None else None
+        da_summary = str(da.get("summary_tr") or "").strip()
+
+        if rsi14 is not None and rsi14 >= 70.0:
+            warnings.append(f"RSI {rsi14:.0f} aşırı alım riski")
+        if price and sma20 and price < sma20 * 0.985:
+            warnings.append("20g ortalamanın altında")
+        if price and sma50 and price < sma50 * 0.98:
+            warnings.append("50g trend desteğinin altında")
+
+        if (score >= 64.0 and (rsi14 is None or rsi14 < 68.0)) or (rsi14 is not None and rsi14 <= 34.0 and score >= 52.0):
+            action, verdict = "buy", "ALINIR"
+            comment = f"Teknik görünüm alım için uygun (Skor {score:.0f}/100). {da_summary}"
+        elif score <= 42.0 or (rsi14 is not None and rsi14 >= 72.0):
+            action, verdict = "avoid", "ALINMAZ"
+            w_txt = " · ".join(warnings) if warnings else "Trend zayıf veya dirençte"
+            comment = f"Şu an alım için riskli (Skor {score:.0f}/100): {w_txt}. {da_summary}"
+        else:
+            action, verdict = "wait", "BEKLE"
+            comment = f"Yatay / nötr görünüm (Skor {score:.0f}/100). {da_summary}"
+    else:
+        # Günlük teknik analiz henüz hesaplanmadıysa gün içi konum ve değişimden anlık ön yorum üret
+        chg = change_pct or 0.0
+        lo = float(meta["day_low"]) if (meta and meta.get("day_low")) else None
+        hi = float(meta["day_high"]) if (meta and meta.get("day_high")) else None
+        pos_pct = ((price - lo) / (hi - lo) * 100.0) if (price and lo and hi and hi > lo) else 50.0
+        if chg >= 4.5 and pos_pct > 85:
+            action, verdict, score = "avoid", "ALINMAZ", 36.0
+            comment = f"Gün içinde +% {chg:.1f} ile zirveye yakın; tepeden alım (FOMO) riski yüksek, geri çekilme beklenmeli."
+        elif chg <= -3.5:
+            action, verdict, score = "avoid", "ALINMAZ", 34.0
+            comment = f"Gün içinde %{chg:.1f} sert satış baskısı var; düşüş durulmadan giriş önerilmez."
+        elif 0.4 <= chg <= 3.5 and 35 <= pos_pct <= 78:
+            action, verdict, score = "buy", "ALINIR", 68.0
+            comment = f"Gün içi pozitif momentum (+%{chg:.1f}) ve dengeli bant konumu (%{pos_pct:.0f}). Stop ile kademeli giriş uygun."
+        else:
+            action, verdict, score = "wait", "BEKLE", 52.0
+            comment = f"Yatay seyir ({chg:+.2f}%). Net yön onayı veya destek geri çekilmesi beklenmeli."
+
+    # Stop ve hedef seviyesi boşsa güvenli varsayılanları üret
+    if price and price > 0:
+        if not stop_price or stop_price >= price:
+            stop_price = round(price * 0.975, 6)
+        if not target_price or target_price <= price:
+            target_price = round(price * 1.06, 6)
+        if rr_ratio is None and stop_price < price < target_price:
+            rr_ratio = round((target_price - price) / max(1e-9, price - stop_price), 2)
+
+    return {
+        "symbol": sym,
+        "name": name,
+        "category": category,
+        "currency": currency,
+        "price": price,
+        "price_usd": price,  # geriye dönük uyumluluk
+        "usd_try": round(usd_try, 4),
+        "fx_to_try": round(fx_to_try, 4),
+        "price_try": price_try,
+        "change_pct": change_pct,
+        "ai": {
+            "action": action,
+            "verdict": verdict,
+            "score": round(score, 1),
+            "rsi14": round(rsi14, 1) if rsi14 is not None else None,
+            "stop_price": round(stop_price, 6) if stop_price else None,
+            "target_price": round(target_price, 6) if target_price else None,
+            "rr_ratio": rr_ratio,
+            "comment": comment,
+            "warnings": warnings,
+        },
+    }
 
 
 def ensure_paper_account(owner: str) -> dict:
@@ -341,11 +605,11 @@ def _execute_buy(
     if spend_try < 250.0:
         return False
 
-    usd_try = _get_usd_try()
+    fx_to_try, _curr = _get_asset_fx_to_try(sym)
     comm_rate = float(acc["commission_pct"]) / 100.0
     fee_try = spend_try * comm_rate
     net_try = spend_try - fee_try
-    price_try = price_usd * usd_try
+    price_try = price_usd * fx_to_try
     qty = net_try / price_try
 
     if strict_custom_levels:
@@ -449,9 +713,9 @@ def _execute_sell(conn, acc: dict, pos_row, price_usd: float, reason: str, sell_
     qty = total_qty * ratio
     cost_try = total_cost * ratio
 
-    usd_try = _get_usd_try()
+    fx_to_try, _curr = _get_asset_fx_to_try(pos_row["symbol"])
     comm_rate = float(acc["commission_pct"]) / 100.0
-    gross_try = qty * (price_usd * usd_try)
+    gross_try = qty * (price_usd * fx_to_try)
     fee_try = gross_try * comm_rate
     proceeds_try = gross_try - fee_try
     pnl_try = proceeds_try - cost_try
@@ -510,28 +774,35 @@ def manual_paper_buy(
     stop_price: float | None = None,
     target_price: float | None = None,
 ) -> tuple[bool, str]:
-    sym = (symbol or "").upper().strip()
-    if not sym:
-        return False, "Bir coin sembolü gir (örn: BTC, ETH)."
+    raw_sym = (symbol or "").upper().strip()
+    if not raw_sym:
+        return False, "Bir varlık sembolü gir (örn: BTC, THYAO, GRAM-ALTIN, NVDA)."
+    meta = _get_assets_meta_map([raw_sym]).get(raw_sym)
+    sym = str(meta["symbol"]).upper() if meta else raw_sym
+    curr = str((meta or {}).get("currency") or "USD").upper()
     if amount_try < 250:
         return False, "Minimum alım tutarı 250 ₺ olmalıdır."
-    price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
-    if not price_usd or price_usd <= 0:
+    price_native = _get_live_coin_price(sym, max_age_sec=3.0)
+    if not price_native or price_native <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
-    if stop_price is not None and (stop_price <= 0 or stop_price >= price_usd):
-        return False, f"Stop-Loss fiyatı güncel fiyatın (${price_usd:,.4f}) altında olmalıdır."
-    if target_price is not None and target_price <= price_usd:
-        return False, f"Hedef (Take-Profit) fiyatı güncel fiyatın (${price_usd:,.4f}) üstünde olmalıdır."
+    if stop_price is not None and (stop_price <= 0 or stop_price >= price_native):
+        return False, f"Stop-Loss fiyatı güncel fiyatın ({_fmt_native(price_native, curr)}) altında olmalıdır."
+    if target_price is not None and target_price <= price_native:
+        return False, f"Hedef (Take-Profit) fiyatı güncel fiyatın ({_fmt_native(price_native, curr)}) üstünde olmalıdır."
 
     with _PAPER_LOCK:
         acc = ensure_paper_account(owner)
         has_custom = (stop_price is not None) or (target_price is not None)
         sig = None
+        da = None
         if not has_custom:
             scan_all = get_latest_coin_scan(action_filter="all", timeframe=acc["timeframe"]).get("items", [])
-            sig = next((x for x in scan_all if x["symbol"] == sym), None)
-        stop_ov = stop_price if stop_price is not None else (sig.get("stop_price") if sig else None)
-        target_ov = target_price if target_price is not None else (sig.get("target_price") if sig else None)
+            sig = next((x for x in scan_all if str(x["symbol"]).upper() in (sym, _canonical_symbol(sym))), None)
+            if not sig:
+                da = get_asset_analysis(sym) or get_asset_analysis(_canonical_symbol(sym))
+        stop_ov = stop_price if stop_price is not None else (sig.get("stop_price") if sig else (da.get("stop_ref") if da else None))
+        target_ov = target_price if target_price is not None else (sig.get("target_price") if sig else ((da.get("resistance_high") or da.get("resistance_low")) if da else None))
+        sig_score = float(sig["score"]) if (sig and sig.get("score") is not None) else (float(da["score"]) if (da and da.get("score") is not None) else None)
         with get_conn() as conn:
             existing = conn.execute(
                 "SELECT id FROM paper_positions WHERE owner = ? AND symbol = ?",
@@ -541,10 +812,11 @@ def manual_paper_buy(
                 cnt = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE owner = ?", (acc["owner"],)).fetchone()[0]
                 if cnt >= int(acc["max_positions"]):
                     return False, f"Maksimum açık pozisyon limitine ({acc['max_positions']}) ulaşıldı."
+            lvl_tag = f" ({acc['timeframe']} seviye)" if sig else (" (AI seviye)" if da else "")
             ok = _execute_buy(
-                conn, acc, sym, float(price_usd), float(amount_try),
-                ("Manuel Ek Alım" if existing else "Manuel Piyasa Alımı") + (f" ({acc['timeframe']} seviye)" if sig else ""),
-                signal_score=float(sig["score"]) if (sig and sig.get("score") is not None) else None,
+                conn, acc, sym, float(price_native), float(amount_try),
+                ("Manuel Ek Alım" if existing else "Manuel Piyasa Alımı") + lvl_tag,
+                signal_score=sig_score,
                 stop_override_usd=stop_ov,
                 target_override_usd=target_ov,
                 allow_add=True,
@@ -559,32 +831,35 @@ def manual_paper_buy(
                 pass
     verb = "pozisyonuna ekleme yapıldı" if existing else "sanal olarak alındı"
     extra = " · Kademeli TP/SL emirleri otomatik kuruldu." if acc.get("auto_orders_enabled", True) else "."
-    return True, f"{sym} {verb} ({amount_try:,.2f} ₺ · ${price_usd:,.4f}){extra}"
+    return True, f"{sym} {verb} ({amount_try:,.2f} ₺ · {_fmt_native(price_native, curr)}){extra}"
 
 
 def manual_paper_sell(owner: str, symbol: str, sell_pct: float = 100.0) -> tuple[bool, str]:
-    sym = (symbol or "").upper().strip()
-    if not sym:
-        return False, "Bir coin sembolü gir (örn: BTC, ETH)."
+    raw_sym = (symbol or "").upper().strip()
+    if not raw_sym:
+        return False, "Bir varlık sembolü gir (örn: BTC, THYAO, GRAM-ALTIN)."
+    meta = _get_assets_meta_map([raw_sym]).get(raw_sym)
+    sym = str(meta["symbol"]).upper() if meta else raw_sym
+    curr = str((meta or {}).get("currency") or "USD").upper()
     pct = max(5.0, min(100.0, float(sell_pct or 100.0)))
-    price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
-    if not price_usd or price_usd <= 0:
+    price_native = _get_live_coin_price(sym, max_age_sec=3.0)
+    if not price_native or price_native <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
     with _PAPER_LOCK:
         acc = ensure_paper_account(owner)
         with get_conn() as conn:
             pos = conn.execute(
-                "SELECT * FROM paper_positions WHERE owner = ? AND symbol = ?",
-                (acc["owner"], sym),
+                "SELECT * FROM paper_positions WHERE owner = ? AND (UPPER(symbol) = ? OR UPPER(symbol) = ?)",
+                (acc["owner"], sym, raw_sym),
             ).fetchone()
             if not pos:
                 return False, f"'{sym}' için açık sanal pozisyon bulunamadı."
-            pnl_try = _execute_sell(conn, acc, pos, float(price_usd), "Manuel Piyasa Satışı", sell_pct=pct)
+            pnl_try = _execute_sell(conn, acc, pos, float(price_native), "Manuel Piyasa Satışı", sell_pct=pct)
             if pnl_try is None:
                 return False, f"'{sym}' pozisyonu zaten kapatılmış."
     if pct >= 99.9:
-        return True, f"{sym} tamamen satıldı (K/Z: {pnl_try:+,.2f} ₺ · ${price_usd:,.4f})."
-    return True, f"{sym} pozisyonunun %{pct:.0f}'i satıldı (K/Z: {pnl_try:+,.2f} ₺ · ${price_usd:,.4f})."
+        return True, f"{sym} tamamen satıldı (K/Z: {pnl_try:+,.2f} ₺ · {_fmt_native(price_native, curr)})."
+    return True, f"{sym} pozisyonunun %{pct:.0f}'i satıldı (K/Z: {pnl_try:+,.2f} ₺ · {_fmt_native(price_native, curr)})."
 
 
 def _parse_opt_float(val) -> float | None:
@@ -615,15 +890,18 @@ def place_paper_order(
       - STOP   + SELL        -> canlı fiyat <= hedef fiyat olunca (zarar kes) otomatik satar
     """
     global _HAS_OPEN_ORDERS_HINT
-    sym = (symbol or "").upper().strip()
+    raw_sym = (symbol or "").upper().strip()
     sd = (side or "BUY").upper().strip()
     otype = (order_type or "MARKET").upper().strip()
     if sd not in ("BUY", "SELL"):
         return False, "Emir yönü AL (BUY) veya SAT (SELL) olmalıdır."
     if otype not in ("MARKET", "LIMIT", "STOP"):
         return False, "Emir tipi MARKET, LIMIT veya STOP olmalıdır."
-    if not sym:
-        return False, "Lütfen bir coin sembolü seç (örn: BTC, ETH, SOL)."
+    if not raw_sym:
+        return False, "Lütfen bir varlık sembolü seç (örn: BTC, THYAO, GRAM-ALTIN, NVDA)."
+    meta = _get_assets_meta_map([raw_sym]).get(raw_sym)
+    sym = str(meta["symbol"]).upper() if meta else raw_sym
+    curr = str((meta or {}).get("currency") or "USD").upper()
 
     sp = _parse_opt_float(stop_price)
     tp = _parse_opt_float(target_tp_price)
@@ -637,21 +915,21 @@ def place_paper_order(
     # Bekleyen LIMIT veya STOP emir
     tprice = _parse_opt_float(target_price)
     if not tprice or tprice <= 0:
-        return False, "Bekleyen emir için geçerli bir hedef fiyat ($) girmelisin."
+        return False, f"Bekleyen emir için geçerli bir hedef fiyat ({_curr_sym(curr)}) girmelisin."
 
-    live_usd = _get_live_coin_price(sym, max_age_sec=3.0)
-    if not live_usd or live_usd <= 0:
+    live_native = _get_live_coin_price(sym, max_age_sec=3.0)
+    if not live_native or live_native <= 0:
         return False, f"'{sym}' için canlı fiyat bulunamadı."
 
     # Yön doğrulaması (yanlışlıkla anında dolacak ters fiyat engeli)
-    if sd == "BUY" and otype == "LIMIT" and tprice >= live_usd:
-        return False, f"Limit Alım fiyatı güncel fiyatın (${live_usd:,.4f}) altında olmalıdır. Hemen almak için 'Piyasa', kırılımda almak için 'Stop' seç."
-    if sd == "BUY" and otype == "STOP" and tprice <= live_usd:
-        return False, f"Stop (Kırılım) Alım fiyatı güncel fiyatın (${live_usd:,.4f}) üstünde olmalıdır."
-    if sd == "SELL" and otype == "LIMIT" and tprice <= live_usd:
-        return False, f"Limit Satış fiyatı güncel fiyatın (${live_usd:,.4f}) üstünde olmalıdır. Hemen satmak için 'Piyasa', zarar kesmek için 'Stop' seç."
-    if sd == "SELL" and otype == "STOP" and tprice >= live_usd:
-        return False, f"Stop Satış fiyatı güncel fiyatın (${live_usd:,.4f}) altında olmalıdır."
+    if sd == "BUY" and otype == "LIMIT" and tprice >= live_native:
+        return False, f"Limit Alım fiyatı güncel fiyatın ({_fmt_native(live_native, curr)}) altında olmalıdır. Hemen almak için 'Piyasa', kırılımda almak için 'Stop' seç."
+    if sd == "BUY" and otype == "STOP" and tprice <= live_native:
+        return False, f"Stop (Kırılım) Alım fiyatı güncel fiyatın ({_fmt_native(live_native, curr)}) üstünde olmalıdır."
+    if sd == "SELL" and otype == "LIMIT" and tprice <= live_native:
+        return False, f"Limit Satış fiyatı güncel fiyatın ({_fmt_native(live_native, curr)}) üstünde olmalıdır. Hemen satmak için 'Piyasa', zarar kesmek için 'Stop' seç."
+    if sd == "SELL" and otype == "STOP" and tprice >= live_native:
+        return False, f"Stop Satış fiyatı güncel fiyatın ({_fmt_native(live_native, curr)}) altında olmalıdır."
 
     if sd == "BUY":
         amt = float(amount_try or 0)
@@ -1639,11 +1917,13 @@ def get_paper_chart_markers(owner: str, symbol: str) -> dict:
     pos_out = None
     if pos:
         live_usd = float(_get_live_coin_price(sym, max_age_sec=3.0) or pos["entry_price"])
-        mkt_try = float(pos["quantity"]) * (live_usd * usd_try)
+        fx_to_try, curr = _get_asset_fx_to_try(sym, usd_try=usd_try)
+        mkt_try = float(pos["quantity"]) * (live_usd * fx_to_try)
         unrl_try = mkt_try - float(pos["cost_usd"])
         unrl_pct = (unrl_try / float(pos["cost_usd"]) * 100.0) if float(pos["cost_usd"]) > 0 else 0.0
         pos_out = {
             "symbol": sym,
+            "currency": curr,
             "entry_price": float(pos["entry_price"]),
             "stop_price": float(pos["stop_price"]) if pos["stop_price"] else None,
             "target_price": float(pos["target_price"]) if pos["target_price"] else None,
@@ -1709,12 +1989,17 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
         acc = dict(acc_row)
         acc["enabled"] = bool(acc["enabled"])
         acc["auto_orders_enabled"] = bool(acc.get("auto_orders_enabled", 1))
+        acc["smart_entry_filter"] = bool(acc.get("smart_entry_filter", 1))
+        acc["time_stop_min"] = int(acc.get("time_stop_min", 60) or 0)
+        acc["dca_enabled"] = bool(acc.get("dca_enabled", 1))
+        acc["notify_opportunities"] = bool(acc.get("notify_opportunities", 1))
         acc["currency"] = "TRY"
         acc["order_size_try"] = float(acc["order_size_usd"])
 
     need_syms = [str(r["symbol"]).upper().strip() for r in pos_rows] + [
         str(r["symbol"]).upper().strip() for r in order_rows
-    ]
+    ] + [str(t["symbol"]).upper().strip() for t in trade_rows]
+    meta_map = _get_assets_meta_map(need_syms)
     live_prices, live_updated_at, price_source = _get_live_coin_prices(need_syms, max_age_sec=6.0)
 
     # Açık bekleyen emirlerden hedef fiyatı aşan VEYA açık pozisyonda Kâr Kilidi yukarı taşınacak olan varsa anında işle
@@ -1755,14 +2040,17 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     for r in pos_rows:
         p = dict(r)
         sym_u = str(p["symbol"]).upper().strip()
-        live_usd = float(live_prices.get(sym_u) or p["entry_price"])
-        mkt_val_try = float(p["quantity"]) * (live_usd * usd_try)
+        fx_to_try, curr = _get_asset_fx_to_try(sym_u, meta_map=meta_map, usd_try=usd_try)
+        live_native = float(live_prices.get(sym_u) or p["entry_price"])
+        mkt_val_try = float(p["quantity"]) * (live_native * fx_to_try)
         cost_try = float(p["cost_usd"])
         unrl_try = mkt_val_try - cost_try
         unrl_pct = (unrl_try / cost_try * 100.0) if cost_try > 0 else 0.0
         pos_value_try += mkt_val_try
         unrealized_try += unrl_try
-        p["live_price"] = live_usd
+        p["currency"] = curr
+        p["category"] = str((meta_map.get(sym_u) or {}).get("primary_category") or "coin").lower()
+        p["live_price"] = live_native
         p["cost_try"] = round(cost_try, 2)
         p["market_value"] = round(mkt_val_try, 2)
         p["unrealized_pnl"] = round(unrl_try, 2)
@@ -1773,17 +2061,28 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
     for o in order_rows:
         od = dict(o)
         sym_u = str(od["symbol"]).upper().strip()
-        live_usd = float(live_prices.get(sym_u) or 0.0)
+        _fx, curr = _get_asset_fx_to_try(sym_u, meta_map=meta_map, usd_try=usd_try)
+        live_native = float(live_prices.get(sym_u) or 0.0)
         tprice = float(od["target_price"])
-        dist_pct = ((tprice - live_usd) / live_usd * 100.0) if live_usd > 0 else None
+        dist_pct = ((tprice - live_native) / live_native * 100.0) if live_native > 0 else None
         raw_note = str(od.get("note") or "")
         is_auto = raw_note.startswith("[OTO:")
         clean_note = raw_note.split("]", 1)[1].strip() if (is_auto and "]" in raw_note) else raw_note
+        od["currency"] = curr
+        od["category"] = str((meta_map.get(sym_u) or {}).get("primary_category") or "coin").lower()
         od["is_auto"] = is_auto
         od["note_clean"] = clean_note
-        od["live_price"] = live_usd if live_usd > 0 else None
+        od["live_price"] = live_native if live_native > 0 else None
         od["distance_pct"] = round(dist_pct, 2) if dist_pct is not None else None
         orders.append(od)
+
+    trades_out = []
+    for t in trade_rows:
+        td = dict(t)
+        sym_u = str(td["symbol"]).upper().strip()
+        _fx, curr = _get_asset_fx_to_try(sym_u, meta_map=meta_map, usd_try=usd_try)
+        td["currency"] = curr
+        trades_out.append(td)
 
     cash_try = float(acc["cash"])
     initial_try = float(acc["initial_cash"])
@@ -1882,7 +2181,7 @@ def get_paper_summary(owner: str, _skip_order_check: bool = False) -> dict:
         },
         "positions": positions,
         "orders": orders,
-        "trades": [dict(t) for t in trade_rows],
+        "trades": trades_out,
     }
 
 
@@ -1910,6 +2209,7 @@ def get_paper_leaderboard(current_user: str = "") -> dict:
         stat_rows = c_stats.fetchall()
 
     all_syms = sorted({str(p["symbol"]).upper().strip() for p in pos_rows if p["symbol"]})
+    lb_meta = _get_assets_meta_map(all_syms) if all_syms else {}
     live_prices, live_upd, _src = _get_live_coin_prices(all_syms, max_age_sec=10.0) if all_syms else ({}, None, None)
 
     pos_val_by_owner: dict[str, float] = {}
@@ -1918,7 +2218,8 @@ def get_paper_leaderboard(current_user: str = "") -> dict:
         own = str(p["owner"] or "").strip().lower()
         sym = str(p["symbol"] or "").upper().strip()
         px = float(live_prices.get(sym) or p["entry_price"] or 0.0)
-        pos_val_by_owner[own] = pos_val_by_owner.get(own, 0.0) + (float(p["quantity"] or 0.0) * px * usd_try)
+        fx_to_try, _curr = _get_asset_fx_to_try(sym, meta_map=lb_meta, usd_try=usd_try)
+        pos_val_by_owner[own] = pos_val_by_owner.get(own, 0.0) + (float(p["quantity"] or 0.0) * px * fx_to_try)
         pos_cnt_by_owner[own] = pos_cnt_by_owner.get(own, 0) + 1
 
     stat_by_owner = {str(s["owner"] or "").strip().lower(): s for s in stat_rows}

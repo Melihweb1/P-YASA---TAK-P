@@ -2559,7 +2559,7 @@
                 return `<div class="pnl-coin-row ${up ? "is-up" : "is-down"}" data-pnl-sym="${esc(p.symbol)}" title="Grafiği aç">
                   <div class="pnl-coin-left">
                     <strong>${esc(p.symbol)} <span style="font-size:11px;color:var(--text-dim);font-weight:500">· ${fmtQty(p.quantity)} adet</span></strong>
-                    <small>${fmtPrice(p.entry_price, "USD")} → ${fmtPrice(p.live_price, "USD")} · ${fmtTry(p.market_value)}</small>
+                    <small>${fmtPrice(p.entry_price, p.currency || "USD")} → ${fmtPrice(p.live_price, p.currency || "USD")} · ${fmtTry(p.market_value)}</small>
                   </div>
                   <div class="pnl-coin-right">
                     <strong class="${up ? "text-green" : "text-red"}">${up ? "+" : ""}${fmtTry(p.unrealized_pnl)}</strong>
@@ -2720,14 +2720,15 @@
             ? `<div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${o.distance_pct >= 0 ? "+" : ""}${Number(o.distance_pct).toFixed(2)}%</div>`
             : "";
           const amtTxt = isBuy ? fmtTry(o.amount_try) : `%${Number(o.sell_pct || 100).toFixed(0)} Sat`;
+          const oCur = o.currency || "USD";
           const slTpTxt = isBuy && (o.stop_price || o.target_tp_price)
-            ? `<span style="color:var(--red)">${o.stop_price ? fmtPrice(o.stop_price, "USD") : "Oto"}</span><div style="color:var(--green-bright);margin-top:2px">${o.target_tp_price ? fmtPrice(o.target_tp_price, "USD") : "Oto"}</div>`
+            ? `<span style="color:var(--red)">${o.stop_price ? fmtPrice(o.stop_price, oCur) : "Oto"}</span><div style="color:var(--green-bright);margin-top:2px">${o.target_tp_price ? fmtPrice(o.target_tp_price, oCur) : "Oto"}</div>`
             : `<span style="color:var(--text-dim)">Otomatik</span>`;
           return `<tr>
             <td><strong>${esc(o.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(o.created_at)}</div></td>
             <td><span class="po-order-tag ${isBuy ? "buy" : "sell"}">${typeTr} ${isBuy ? "AL" : "SAT"}</span>${srcBadge}${noteLine}</td>
-            <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(o.target_price, "USD")}</td>
-            <td class="num mono">${o.live_price ? fmtPrice(o.live_price, "USD") : "—"}${dist}</td>
+            <td class="num mono" style="color:#f8fafc;font-weight:700">${fmtPrice(o.target_price, oCur)}</td>
+            <td class="num mono">${o.live_price ? fmtPrice(o.live_price, oCur) : "—"}${dist}</td>
             <td class="num mono">${amtTxt}</td>
             <td class="num mono" style="font-size:11px">${slTpTxt}</td>
             <td class="col-action" style="white-space:nowrap">
@@ -2850,18 +2851,18 @@
               </div>
               <div class="pos-stat">
                 <span>Kaçtan Aldım</span>
-                <strong>${fmtPrice(p.entry_price, "USD")}</strong>
-                <small>${entryTryUnit > 0 ? `≈ ${fmtTry(entryTryUnit)} / adet` : "—"}</small>
+                <strong>${fmtPrice(p.entry_price, p.currency || "USD")}</strong>
+                <small>${(p.currency || "USD") === "TRY" ? "TL bazlı" : (entryTryUnit > 0 ? `≈ ${fmtTry(entryTryUnit)} / adet` : "—")}</small>
               </div>
               <div class="pos-stat">
                 <span>Canlı Fiyat</span>
-                <strong class="${flash}">${fmtPrice(p.live_price, "USD")}</strong>
+                <strong class="${flash}">${fmtPrice(p.live_price, p.currency || "USD")}</strong>
                 <small>Değer: ${fmtTry(p.market_value)}</small>
               </div>
               <div class="pos-stat">
                 <span>${isLocked ? "Kâr Kilidi / Hedef" : "Stop / Hedef"}</span>
-                <strong style="color:${isLocked ? "#4ade80" : "#f87171"}">${fmtPrice(p.stop_price, "USD")}</strong>
-                <small style="color:#34d399">Hedef: ${fmtPrice(p.target_price, "USD")}</small>
+                <strong style="color:${isLocked ? "#4ade80" : "#f87171"}">${fmtPrice(p.stop_price, p.currency || "USD")}</strong>
+                <small style="color:#34d399">Hedef: ${fmtPrice(p.target_price, p.currency || "USD")}</small>
               </div>
             </div>
             <div class="pos-card-foot">
@@ -2938,9 +2939,10 @@
         }
         if (Number.isFinite(curP)) state.lastPaperPrices.set(p.symbol, curP);
 
+        const pCur = p.currency || "USD";
         const liveTd = tr.querySelector(".pp-live");
         if (liveTd) {
-          const nextTxt = fmtPrice(p.live_price, "USD");
+          const nextTxt = fmtPrice(p.live_price, pCur);
           if (liveTd.textContent !== nextTxt) liveTd.textContent = nextTxt;
           if (flash) {
             liveTd.classList.remove("flash-up", "flash-down");
@@ -2954,6 +2956,7 @@
           if (valTd.innerHTML !== valHtml) valTd.innerHTML = valHtml;
         }
         const _fmtPaperStopHtml = (p) => {
+          const pc = p.currency || "USD";
           const isLocked = Number(p.stop_price) > 0 && Number(p.entry_price) > 0 && Number(p.stop_price) >= Number(p.entry_price);
           const stopColor = isLocked ? "var(--green-bright)" : "var(--red)";
           const modeBadge = p.stop_mode === "trailing"
@@ -2963,7 +2966,7 @@
               : p.stop_mode === "breakeven"
                 ? ` <span class="cat-dot" style="color:#60a5fa;border-color:rgba(96,165,250,.45)">BE+</span>`
                 : "";
-          return `<span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, "USD")}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div>`;
+          return `<span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, pc)}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, pc)}</div>`;
         };
         const stopTd = tr.querySelector(".pp-stop");
         if (stopTd) {
@@ -2979,6 +2982,7 @@
       });
     } else {
       posEl.innerHTML = positions.map((p) => {
+        const pc = p.currency || "USD";
         const prevP = state.lastPaperPrices.get(p.symbol);
         const curP = Number(p.live_price);
         let flash = "";
@@ -2998,14 +3002,14 @@
         return `<tr data-pos-sym="${esc(p.symbol)}">
         <td><strong>${esc(p.symbol)}</strong><div style="font-size:10.5px;color:var(--text-dim);margin-top:2px">${fmtDateTimeTr(p.opened_at)}</div></td>
         <td class="num mono">${fmtQty(p.quantity)} <span style="font-size:10px;color:var(--text-dim)">${esc(p.symbol)}</span></td>
-        <td class="num mono">${fmtPrice(p.entry_price, "USD")}</td>
-        <td class="num mono pp-live ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, "USD")}</td>
+        <td class="num mono">${fmtPrice(p.entry_price, pc)}</td>
+        <td class="num mono pp-live ${flash}" style="color:#f8fafc;font-weight:700">${fmtPrice(p.live_price, pc)}</td>
         <td class="num mono pp-val">${fmtTry(p.cost_try ?? p.cost_usd)}<div style="font-size:10.5px;color:#cbd5e1;margin-top:2px">${fmtTry(p.market_value)}</div></td>
-        <td class="num mono pp-stop" style="font-size:11px"><span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, "USD")}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, "USD")}</div></td>
+        <td class="num mono pp-stop" style="font-size:11px"><span style="color:${stopColor};font-weight:${isLocked ? "700" : "500"}">${fmtPrice(p.stop_price, pc)}</span>${modeBadge}<div style="color:var(--green-bright);margin-top:2px">${fmtPrice(p.target_price, pc)}</div></td>
         <td class="num mono pp-pnl ${chgCls(p.unrealized_pnl)}">${p.unrealized_pnl >= 0 ? "+" : ""}${fmtTry(p.unrealized_pnl)}<div style="font-size:10.5px;margin-top:2px">${fmtPct(p.unrealized_pct)}</div></td>
         <td class="col-action" style="white-space:nowrap">
           <button type="button" class="ghost-btn btn-paper-chart" data-pcsym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Gerçek grafikte AL/STOP/HEDEF gör">Grafik</button>
-          <button type="button" class="ghost-btn btn-paper-order-pos" data-posym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Bu coin için Limit/Stop satış emri ver">Emir</button>
+          <button type="button" class="ghost-btn btn-paper-order-pos" data-posym="${esc(p.symbol)}" style="padding:4px 8px;font-size:11px;margin-right:4px" title="Bu varlık için Limit/Stop satış emri ver">Emir</button>
           <button type="button" class="ghost-btn danger btn-paper-close" data-psym="${esc(p.symbol)}" style="padding:4px 9px;font-size:11px">Sat</button>
         </td>
       </tr>`;
@@ -3035,7 +3039,7 @@
           <td><span class="signal-badge ${isBuy ? "buy_watch" : "caution"}">${isBuy ? "AL" : "SAT"}</span></td>
           <td><strong>${esc(t.symbol)}</strong></td>
           <td class="num mono">${fmtQty(t.quantity)}</td>
-          <td class="num mono">${fmtPrice(t.price, "USD")}</td>
+          <td class="num mono">${fmtPrice(t.price, t.currency || "USD")}</td>
           <td class="num mono">${fmtTry(t.gross_usd)}<div style="font-size:10px;color:var(--text-dim);margin-top:2px">Kom: ${fmtTry(t.fee_usd)}</div></td>
           <td class="num mono">${pnlTxt}</td>
           <td style="font-size:11px;color:var(--text-muted)">${esc(t.reason || "—")}</td>
@@ -3157,22 +3161,25 @@
       const metaEl = document.getElementById("oppScanMeta");
       if (metaEl) {
         metaEl.textContent = data.running
-          ? "⏳ 40 Binance coini şu an taranıyor…"
-          : `40 Binance coini otomatik taranıyor · Sonraki kontrol: ${fmtOppCountdown(data.next_scan_in_sec)}`;
+          ? "⏳ Coin ve tüm piyasalar şu an taranıyor…"
+          : `Coin, BIST, Yabancı, Altın & Döviz otomatik taranıyor · Sonraki kontrol: ${fmtOppCountdown(data.next_scan_in_sec)}`;
       }
       const liveCnt = document.getElementById("oppLiveCount");
-      if (liveCnt) liveCnt.textContent = live.length ? `${live.length} aktif fırsat` : "Şu an temiz fırsat yok";
+      if (liveCnt) liveCnt.textContent = live.length ? `${live.length} aktif ALINIR fırsatı` : "Şu an temiz fırsat yok";
       const histCnt = document.getElementById("oppHistCount");
       if (histCnt) histCnt.textContent = hist.length ? `Son ${hist.length} kayıt` : "Kayıt yok";
 
+      const OPP_CAT_LBL = { coin: "Coin", bist: "BIST", yabanci: "Yabancı", altin: "Altın", doviz: "Döviz", endeks: "Endeks" };
       const liveGrid = document.getElementById("oppLiveGrid");
       if (liveGrid) {
         if (!live.length) {
-          liveGrid.innerHTML = `<div class="pos-empty-card">Şu an Düşen Bıçak &amp; FOMO filtresinden geçen alınabilir coin yok. Radar her 5 dakikada kontrol edip fırsat bulduğunda bildirim gönderecek.</div>`;
+          liveGrid.innerHTML = `<div class="pos-empty-card">Bu kategoride şu an Düşen Bıçak &amp; FOMO filtresinden geçen ALINIR fırsatı yok. Radar sürekli tarayıp fırsat bulduğunda bildirim gönderecek.</div>`;
         } else {
           liveGrid.innerHTML = live.map((it) => {
             const sym = String(it.symbol || "").toUpperCase();
             const tfLbl = it.timeframe === "1d" ? "1G" : "1S";
+            const catLbl = OPP_CAT_LBL[it.category] || "Coin";
+            const cur = it.currency || (it.category === "bist" || it.category === "doviz" ? "TRY" : "USD");
             const pr = Number(it.price || 0);
             const tp = Number(it.target_price || 0);
             const sl = Number(it.stop_price || 0);
@@ -3183,14 +3190,15 @@
               <div class="opp-card-top">
                 <div class="opp-card-sym">
                   <strong>${esc(sym)}</strong>
+                  <span class="opp-tf-pill">${catLbl}</span>
                   <span class="opp-tf-pill">${tfLbl}</span>
                 </div>
-                <span class="opp-score-pill">Skor ${sc}</span>
+                <span class="opp-score-pill">ALINIR · ${sc}</span>
               </div>
               <div class="opp-card-metrics">
-                <div><span>Fiyat</span><strong class="mono">${fmtPrice(pr, "USD")}</strong></div>
-                <div><span>Hedef</span><strong class="mono pos">${tp > 0 ? fmtPrice(tp, "USD") : "—"}${upPct ? ` (+%${upPct.toFixed(1)})` : ""}</strong></div>
-                <div><span>Stop / RSI</span><strong class="mono">${sl > 0 ? fmtPrice(sl, "USD") : "—"} · RSI ${rsi}</strong></div>
+                <div><span>Fiyat</span><strong class="mono">${fmtPrice(pr, cur)}</strong></div>
+                <div><span>Hedef</span><strong class="mono pos">${tp > 0 ? fmtPrice(tp, cur) : "—"}${upPct ? ` (+%${upPct.toFixed(1)})` : ""}</strong></div>
+                <div><span>Stop / RSI</span><strong class="mono">${sl > 0 ? fmtPrice(sl, cur) : "—"} · RSI ${rsi}</strong></div>
               </div>
               <div class="opp-card-reason">${esc(it.reasons || "Çoklu indikatör alım onayı")}</div>
               <div class="opp-card-actions">
@@ -3206,12 +3214,13 @@
               const symSel = document.getElementById("paperOrderSym");
               if (symSel) {
                 symSel.value = sym;
+                symSel.dispatchEvent(new Event("input", { bubbles: true }));
                 symSel.dispatchEvent(new Event("change", { bubbles: true }));
               }
               const sideBuy = document.getElementById("paperSideBuy");
               if (sideBuy) sideBuy.click();
               if (typeof window._switchPaperSubtab === "function") window._switchPaperSubtab("trade");
-              showToast(`${sym} alım paneline yüklendi.`);
+              showToast(`${sym} Al / Sat paneline yüklendi — AI yorumu güncelleniyor.`);
             });
           });
           liveGrid.querySelectorAll("[data-opp-chart]").forEach((btn) => {
@@ -3226,7 +3235,7 @@
       const histList = document.getElementById("oppHistoryList");
       if (histList) {
         if (!hist.length) {
-          histList.innerHTML = `<div class="pos-empty-card">Tarayıcı yeni alınabilir coin bulduğunda bildirim geçmişi burada birikecek.</div>`;
+          histList.innerHTML = `<div class="pos-empty-card">Tarayıcı yeni alınabilir fırsat bulduğunda bildirim geçmişi burada birikecek.</div>`;
         } else {
           histList.innerHTML = hist.slice(0, 15).map((h) => {
             const sym = String(h.symbol || "").toUpperCase();
@@ -3243,8 +3252,8 @@
                 <div class="opp-hist-reason">${esc(h.reasons || "")}</div>
               </div>
               <div class="opp-hist-right mono">
-                <div>${fmtPrice(h.price, "USD")}</div>
-                ${h.target_price ? `<small class="pos">→ ${fmtPrice(h.target_price, "USD")}</small>` : ""}
+                <div>${fmtPrice(h.price, h.currency || "USD")}</div>
+                ${h.target_price ? `<small class="pos">→ ${fmtPrice(h.target_price, h.currency || "USD")}</small>` : ""}
               </div>
             </div>`;
           }).join("");
@@ -3254,13 +3263,28 @@
 
     async function fetchCoinOpportunities() {
       try {
-        const res = await fetch("/api/coin-opportunities?limit=20", { cache: "no-store" });
+        const cat = state.oppCategory || "all";
+        const res = await fetch(`/api/coin-opportunities?limit=24&category=${encodeURIComponent(cat)}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         renderCoinOpportunities(data);
       } catch {}
     }
     window._fetchCoinOpportunities = fetchCoinOpportunities;
+
+    const oppCatFilterEl = document.getElementById("oppCatFilter");
+    if (oppCatFilterEl && !oppCatFilterEl._bound) {
+      oppCatFilterEl._bound = true;
+      oppCatFilterEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-oppcat]");
+        if (!btn) return;
+        state.oppCategory = btn.dataset.oppcat || "all";
+        oppCatFilterEl.querySelectorAll("[data-oppcat]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.oppcat === state.oppCategory);
+        });
+        fetchCoinOpportunities();
+      });
+    }
 
     clearInterval(state.livePollTimer);
     state.livePollTimer = setInterval(async () => {
@@ -3941,7 +3965,16 @@
     }
   });
 
-  const POPULAR_PAPER_COINS = ["BTC", "ETH", "SOL", "BNB", "AVAX", "XRP", "LINK", "DOGE"];
+  const POPULAR_PAPER_COINS = ["BTC", "ETH", "SOL", "THYAO", "ASELS", "GRAM-ALTIN", "NVDA", "USD/TRY"];
+  const PAPER_QUICK_BY_CAT = {
+    all: ["BTC", "ETH", "THYAO", "ASELS", "GRAM-ALTIN", "NVDA", "AAPL", "USD/TRY"],
+    coin: ["BTC", "ETH", "SOL", "BNB", "AVAX", "XRP", "LINK", "DOGE"],
+    bist: ["THYAO", "ASELS", "GARAN", "KCHOL", "TUPRS", "AKBNK", "BIMAS", "SASA"],
+    yabanci: ["NVDA", "AAPL", "TSLA", "MSFT", "AMZN", "META", "GOOGL", "AMD"],
+    altin: ["GRAM-ALTIN", "ONS-ALTIN", "CEYREK-ALTIN", "GUMUS-TL", "ONS-GUMUS"],
+    doviz: ["USD/TRY", "EUR/TRY", "GBP/TRY", "CHF/TRY"],
+    endeks: ["XU100", "SP500", "NASDAQ", "DAX"],
+  };
   const PAPER_ORDER_HINTS = {
     "BUY:MARKET": "Güncel canlı fiyattan hemen alım yapar (açık pozisyon varsa ortalamaya ekler).",
     "BUY:LIMIT": "Fiyat belirttiğin hedefe veya altına düşünce otomatik alım yapar (uygulama kapalı olsa bile).",
@@ -3951,28 +3984,83 @@
     "SELL:STOP": "Fiyat belirttiğin zarar kes seviyesine veya altına düşünce otomatik satar.",
   };
 
-  function _getKnownCoinPrice(sym) {
+  function _findCatalogAsset(sym) {
     const s = (sym || "").toUpperCase().trim();
     if (!s) return null;
-    if (state.paperOrderLiveSym === s && state.paperOrderLivePrice > 0) return state.paperOrderLivePrice;
+    const base = s.replace(/-USD$/, "").replace(/\.IS$/, "");
+    return (state.allAssets || []).find((a) => {
+      const as = String(a.symbol || "").toUpperCase();
+      return as === s || as === base || as === `${base}-USD` || as === `${base}.IS`;
+    }) || null;
+  }
+
+  function _getKnownAssetMeta(sym) {
+    const s = (sym || "").toUpperCase().trim();
+    const usdTry = Number(state.paperSummary?.usd_try || 0) || 40;
+    if (state.paperOrderLiveData && String(state.paperOrderLiveData.symbol || "").toUpperCase() === s) {
+      return {
+        price: Number(state.paperOrderLiveData.price || state.paperOrderLiveData.price_usd || 0) || null,
+        currency: state.paperOrderLiveData.currency || "USD",
+        fxToTry: Number(state.paperOrderLiveData.fx_to_try || (state.paperOrderLiveData.currency === "TRY" ? 1 : usdTry)),
+        name: state.paperOrderLiveData.name || s,
+        category: state.paperOrderLiveData.category || "coin",
+      };
+    }
     const pos = (state.paperSummary?.positions || []).find((p) => String(p.symbol).toUpperCase() === s);
-    if (pos && Number(pos.live_price) > 0) return Number(pos.live_price);
-    const ord = (state.paperSummary?.orders || []).find((o) => String(o.symbol).toUpperCase() === s);
-    if (ord && Number(ord.live_price) > 0) return Number(ord.live_price);
-    const asset = (state.allAssets || []).find((a) => String(a.symbol).toUpperCase() === s || String(a.symbol).toUpperCase() === `${s}-USD`);
-    if (asset && Number(asset.price) > 0) return Number(asset.price);
-    return null;
+    const asset = _findCatalogAsset(s);
+    const currency = pos?.currency || asset?.currency || "USD";
+    let price = null;
+    if (state.paperOrderLiveSym === s && state.paperOrderLivePrice > 0) price = state.paperOrderLivePrice;
+    else if (pos && Number(pos.live_price) > 0) price = Number(pos.live_price);
+    else if (asset && Number(asset.price) > 0) price = Number(asset.price);
+    else {
+      const ord = (state.paperSummary?.orders || []).find((o) => String(o.symbol).toUpperCase() === s);
+      if (ord && Number(ord.live_price) > 0) price = Number(ord.live_price);
+    }
+    let fxToTry = currency === "TRY" ? 1 : usdTry;
+    if (currency !== "TRY" && currency !== "USD" && asset && Number(asset.price) > 0 && Number(asset.price_try) > 0) {
+      fxToTry = Number(asset.price_try) / Number(asset.price);
+    }
+    return {
+      price,
+      currency,
+      fxToTry,
+      name: asset?.name || s,
+      category: asset?.primary_category || pos?.category || "coin",
+    };
+  }
+
+  function _getKnownCoinPrice(sym) {
+    return _getKnownAssetMeta(sym).price;
   }
 
   function _populatePaperCoinDatalist() {
     const dl = document.getElementById("paperCoinDatalist");
-    if (!dl || dl._populated && (state.allAssets || []).length === 0) return;
-    const coins = new Set(POPULAR_PAPER_COINS);
+    if (!dl) return;
+    const cat = state.paperAssetCat || "all";
+    const entries = new Map();
     (state.allAssets || []).forEach((a) => {
-      if (a.category === "coin" && a.symbol) coins.add(String(a.symbol).toUpperCase().replace(/-USD$/, ""));
+      const sym = String(a.symbol || "").toUpperCase().trim();
+      if (!sym) return;
+      const acat = String(a.primary_category || a.category || "").toLowerCase();
+      if (cat !== "all") {
+        if (cat === "yabanci" && !(acat === "yabanci" || acat.startsWith("yb_"))) return;
+        if (cat !== "yabanci" && acat !== cat) return;
+      }
+      const lbl = `${a.name || sym}${acat ? ` (${CAT_LABELS[acat] || acat.toUpperCase()})` : ""}`;
+      entries.set(sym, lbl);
     });
-    (state.paperSummary?.positions || []).forEach((p) => coins.add(String(p.symbol).toUpperCase()));
-    const html = Array.from(coins).sort().map((c) => `<option value="${esc(c)}"></option>`).join("");
+    (state.paperSummary?.positions || []).forEach((p) => {
+      const ps = String(p.symbol || "").toUpperCase();
+      if (ps && !entries.has(ps)) entries.set(ps, "Açık Pozisyon");
+    });
+    (PAPER_QUICK_BY_CAT[cat] || POPULAR_PAPER_COINS).forEach((c) => {
+      if (!entries.has(c)) entries.set(c, "");
+    });
+    const html = Array.from(entries.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([sym, lbl]) => `<option value="${esc(sym)}"${lbl ? ` label="${esc(lbl)}"` : ""}></option>`)
+      .join("");
     if (dl._lastHtml !== html) {
       dl.innerHTML = html;
       dl._lastHtml = html;
@@ -3980,24 +4068,80 @@
     }
   }
 
+  function _renderPaperAiVerdictCard(data) {
+    const card = document.getElementById("paperAiVerdictCard");
+    if (!card) return;
+    const badge = document.getElementById("paperAiBadge");
+    const title = document.getElementById("paperAiTitle");
+    const meta = document.getElementById("paperAiMeta");
+    const comment = document.getElementById("paperAiComment");
+    const levels = document.getElementById("paperAiLevels");
+    const applyBtn = document.getElementById("paperApplyAiLevelsBtn");
+
+    if (!data || !data.ai) {
+      card.className = "po-ai-card is-wait";
+      if (badge) { badge.className = "po-ai-badge is-wait"; badge.textContent = "⏳ ANALİZ"; }
+      if (title) title.textContent = "Yapay Zeka Yorumu";
+      if (meta) meta.textContent = "Yükleniyor…";
+      if (comment) comment.textContent = "Varlık için canlı teknik analiz ve ALINIR / ALINMAZ yorumu hazırlanıyor…";
+      if (levels) levels.innerHTML = "";
+      return;
+    }
+    const ai = data.ai;
+    const cur = data.currency || "USD";
+    const act = ai.action || "wait";
+    const cls = act === "buy" ? "is-buy" : (act === "avoid" ? "is-avoid" : "is-wait");
+    const icon = act === "buy" ? "✅" : (act === "avoid" ? "⛔" : "⏳");
+    card.className = `po-ai-card ${cls}`;
+    if (badge) {
+      badge.className = `po-ai-badge ${cls}`;
+      badge.textContent = `${icon} ${ai.verdict || "BEKLE"}`;
+    }
+    if (title) {
+      const catLbl = CAT_LABELS[data.category] || (data.category || "").toUpperCase();
+      title.textContent = `${data.name || data.symbol}${catLbl ? ` · ${catLbl}` : ""}`;
+    }
+    if (meta) {
+      const rsiTxt = ai.rsi14 != null ? ` · RSI ${Number(ai.rsi14).toFixed(0)}` : "";
+      meta.textContent = `Skor ${Math.round(Number(ai.score || 0))}/100${rsiTxt}`;
+    }
+    if (comment) comment.textContent = ai.comment || "Teknik gösterge özeti hazır.";
+    if (levels) {
+      const chips = [];
+      if (ai.stop_price) chips.push(`<span class="po-ai-lvl stop">Stop: ${fmtPrice(ai.stop_price, cur)}</span>`);
+      if (ai.target_price) chips.push(`<span class="po-ai-lvl target">Hedef: ${fmtPrice(ai.target_price, cur)}</span>`);
+      if (ai.rr_ratio) chips.push(`<span class="po-ai-lvl rr">R/R 1:${Number(ai.rr_ratio).toFixed(1)}</span>`);
+      levels.innerHTML = chips.join("");
+    }
+    if (applyBtn) {
+      applyBtn.dataset.stop = ai.stop_price ? _formatTargetStep(Number(ai.stop_price)) : "";
+      applyBtn.dataset.target = ai.target_price ? _formatTargetStep(Number(ai.target_price)) : "";
+      applyBtn.disabled = !(ai.stop_price || ai.target_price);
+    }
+  }
+
   function _schedulePaperPriceLookup(sym) {
     clearTimeout(state.paperPriceTimer);
     const s = (sym || "").toUpperCase().trim();
     if (!s || s.length < 2) return;
+    _renderPaperAiVerdictCard(null);
     state.paperPriceTimer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/paper/price?symbol=${encodeURIComponent(s)}`, { cache: "no-store" });
         if (!res.ok) return;
         const d = await res.json();
         const curInput = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
-        if (curInput !== s) return;
-        if (d.price_usd && Number(d.price_usd) > 0) {
-          state.paperOrderLiveSym = s;
-          state.paperOrderLivePrice = Number(d.price_usd);
-          updatePaperOrderTicketUI(false);
+        if (curInput !== s && String(d.symbol || "").toUpperCase() !== curInput) return;
+        state.paperOrderLiveData = d;
+        const px = Number(d.price || d.price_usd || 0);
+        if (px > 0) {
+          state.paperOrderLiveSym = curInput || s;
+          state.paperOrderLivePrice = px;
         }
+        _renderPaperAiVerdictCard(d);
+        updatePaperOrderTicketUI(false);
       } catch {}
-    }, 280);
+    }, 240);
   }
 
   function _formatTargetStep(val) {
@@ -4017,6 +4161,10 @@
     const sym = (symInput.value || "").trim().toUpperCase();
     const isBuy = side === "BUY";
     const isPending = otype !== "MARKET";
+    const assetMeta = _getKnownAssetMeta(sym);
+    const assetCur = assetMeta.currency || "USD";
+    const curSign = currSym(assetCur);
+    const fxToTry = assetMeta.fxToTry || 1;
 
     document.querySelectorAll(".po-side-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.side === side);
@@ -4030,6 +4178,9 @@
 
     const targetWrap = document.getElementById("paperTargetPriceWrap");
     const targetLbl = document.getElementById("paperTargetPriceLabel");
+    const sltpLbl = document.getElementById("paperSlTpLabel");
+    const slInp = document.getElementById("paperOrderSlPrice");
+    const tpInp = document.getElementById("paperOrderTpPrice");
     const buyWrap = document.getElementById("paperBuyAmountWrap");
     const sellWrap = document.getElementById("paperSellPctWrap");
     const sltpWrap = document.getElementById("paperSlTpWrap");
@@ -4039,13 +4190,15 @@
     if (sltpWrap) sltpWrap.classList.toggle("hidden", !isBuy);
     if (targetLbl) {
       targetLbl.textContent = otype === "STOP"
-        ? (isBuy ? "Stop (Kırılım) Alım Fiyatı (USD)" : "Stop (Zarar Kes) Satış Fiyatı (USD)")
-        : (isBuy ? "Limit Alım Fiyatı (USD)" : "Limit Satış / Kâr Al Fiyatı (USD)");
+        ? (isBuy ? `Stop (Kırılım) Alım Fiyatı (${curSign})` : `Stop (Zarar Kes) Satış Fiyatı (${curSign})`)
+        : (isBuy ? `Limit Alım Fiyatı (${curSign})` : `Limit Satış / Kâr Al Fiyatı (${curSign})`);
     }
+    if (sltpLbl) sltpLbl.textContent = `Özel Stop-Loss / Hedef (${curSign} · isteğe bağlı)`;
+    if (slInp) slInp.placeholder = `Stop-Loss (${curSign})`;
+    if (tpInp) tpInp.placeholder = `Take-Profit (${curSign})`;
 
     const summary = state.paperSummary;
     const cashTry = Number(summary?.kpis?.cash || 0);
-    const usdTry = Number(summary?.usd_try || 0);
     const positions = summary?.positions || [];
     const heldPos = positions.find((p) => String(p.symbol).toUpperCase() === sym);
 
@@ -4060,12 +4213,24 @@
       }
     }
 
-    // Hızlı coin butonları (AL: popüler coinler, SAT: açık pozisyonlar)
+    // Hızlı varlık butonları (AL: seçili kategorinin popüler varlıkları, SAT: açık pozisyonlar)
     const quickWrap = document.getElementById("paperOrderQuickCoins");
     if (quickWrap) {
       let chipsHtml = "";
       if (isBuy) {
-        chipsHtml = POPULAR_PAPER_COINS.map((c) => `<button type="button" class="po-chip${c === sym ? " active" : ""}" data-qsym="${c}">${c}</button>`).join("");
+        const cat = state.paperAssetCat || "all";
+        let qList = PAPER_QUICK_BY_CAT[cat] || POPULAR_PAPER_COINS;
+        if (cat !== "all" && (state.allAssets || []).length) {
+          const fromCat = state.allAssets
+            .filter((a) => {
+              const ac = String(a.primary_category || a.category || "").toLowerCase();
+              return cat === "yabanci" ? (ac === "yabanci" || ac.startsWith("yb_")) : ac === cat;
+            })
+            .slice(0, 10)
+            .map((a) => String(a.symbol || "").toUpperCase());
+          if (fromCat.length) qList = Array.from(new Set([...qList.filter((s) => _findCatalogAsset(s)), ...fromCat])).slice(0, 10);
+        }
+        chipsHtml = qList.map((c) => `<button type="button" class="po-chip${c === sym ? " active" : ""}" data-qsym="${esc(c)}">${esc(c)}</button>`).join("");
       } else if (positions.length) {
         chipsHtml = positions.map((p) => {
           const ps = String(p.symbol).toUpperCase();
@@ -4073,7 +4238,7 @@
           return `<button type="button" class="po-chip${ps === sym ? " active" : ""}" data-qsym="${esc(ps)}">${esc(ps)}${pctTxt}</button>`;
         }).join("");
       } else {
-        chipsHtml = `<span class="po-sub-note">Satış için önce bir coin almalısın.</span>`;
+        chipsHtml = `<span class="po-sub-note">Satış için önce bir varlık almalısın.</span>`;
       }
       if (quickWrap._lastHtml !== chipsHtml) {
         quickWrap.innerHTML = chipsHtml;
@@ -4081,20 +4246,20 @@
       }
     }
 
-    const livePrice = _getKnownCoinPrice(sym);
+    const livePrice = assetMeta.price;
     if (fetchPriceIfMissing && sym) _schedulePaperPriceLookup(sym);
 
     const livePill = document.getElementById("paperOrderLivePill");
     if (livePill) {
       if (livePrice && livePrice > 0) {
-        const tryTxt = usdTry > 0 ? ` · ${fmtTry(livePrice * usdTry)}` : "";
-        livePill.textContent = `${fmtPrice(livePrice, "USD")}${tryTxt}`;
+        const tryTxt = assetCur !== "TRY" && fxToTry > 0 ? ` · ${fmtTry(livePrice * fxToTry)}` : "";
+        livePill.textContent = `${fmtPrice(livePrice, assetCur)}${tryTxt}`;
       } else {
         livePill.textContent = sym ? "Fiyat çekiliyor…" : "Canlı: —";
       }
     }
 
-    // Tahmini adet / satış tutarı hesapla
+    // Tahmini adet / satış tutarı hesapla (TRY için fxToTry = 1, USD için usd_try)
     const refPrice = (isPending && Number(document.getElementById("paperOrderTargetPrice")?.value) > 0)
       ? Number(document.getElementById("paperOrderTargetPrice").value)
       : livePrice;
@@ -4103,8 +4268,8 @@
       const estEl = document.getElementById("paperOrderEstQty");
       const amt = Number(document.getElementById("paperOrderAmount")?.value || 0);
       if (estEl) {
-        if (amt > 0 && refPrice > 0 && usdTry > 0) {
-          const estQty = amt / (refPrice * usdTry);
+        if (amt > 0 && refPrice > 0 && fxToTry > 0) {
+          const estQty = amt / (refPrice * fxToTry);
           const dec = estQty < 1 ? 6 : estQty < 100 ? 4 : 2;
           estEl.textContent = `≈ ${estQty.toLocaleString("tr-TR", { maximumFractionDigits: dec })} ${sym || ""}`;
         } else {
@@ -4115,9 +4280,9 @@
       const estSellEl = document.getElementById("paperOrderEstSell");
       const spct = Math.max(5, Math.min(100, Number(document.getElementById("paperOrderSellPct")?.value || 100)));
       if (estSellEl) {
-        if (heldPos && refPrice > 0 && usdTry > 0) {
+        if (heldPos && refPrice > 0 && fxToTry > 0) {
           const qtyToSell = Number(heldPos.quantity) * (spct / 100);
-          const estTry = qtyToSell * refPrice * usdTry;
+          const estTry = qtyToSell * refPrice * fxToTry;
           estSellEl.textContent = `≈ ${fmtTry(estTry)}`;
         } else if (!heldPos && sym) {
           estSellEl.textContent = `${sym} pozisyonu yok`;
@@ -4133,7 +4298,7 @@
     const submitBtn = document.getElementById("paperOrderSubmitBtn");
     if (submitBtn && !submitBtn.disabled) {
       submitBtn.className = `po-submit-btn ${isBuy ? "is-buy" : "is-sell"}`;
-      const sLbl = sym || "COIN";
+      const sLbl = sym || "VARLIK";
       const actMap = {
         "BUY:MARKET": `${sLbl} — Piyasa Alımı Yap`,
         "BUY:LIMIT": `${sLbl} — Limit Alım Emri Ver`,
@@ -4241,6 +4406,27 @@
         updatePaperOrderTicketUI(false);
         return;
       }
+      const catBtn = e.target.closest("[data-pcat]");
+      if (catBtn) {
+        state.paperAssetCat = catBtn.dataset.pcat || "all";
+        document.querySelectorAll("#paperAssetCatBar [data-pcat]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.pcat === state.paperAssetCat);
+        });
+        updatePaperOrderTicketUI(false);
+        return;
+      }
+      const aiApplyBtn = e.target.closest("#paperApplyAiLevelsBtn");
+      if (aiApplyBtn) {
+        const slInp = document.getElementById("paperOrderSlPrice");
+        const tpInp = document.getElementById("paperOrderTpPrice");
+        const slVal = aiApplyBtn.dataset.stop || "";
+        const tpVal = aiApplyBtn.dataset.target || "";
+        if (slInp && slVal) slInp.value = slVal;
+        if (tpInp && tpVal) tpInp.value = tpVal;
+        updateRiskShieldUI();
+        showToast("Yapay zeka Stop-Loss ve Hedef seviyeleri emire yazıldı.");
+        return;
+      }
       if (e.target.closest("#paperFillLiveBtn")) {
         const sym = (document.getElementById("paperOrderSym")?.value || "").trim().toUpperCase();
         const live = _getKnownCoinPrice(sym);
@@ -4271,6 +4457,8 @@
       if (tabName === "opportunities") {
         if (typeof window._fetchCoinOpportunities === "function") window._fetchCoinOpportunities();
         if (typeof window._syncBrowserNotifButton === "function") window._syncBrowserNotifButton();
+      } else if (tabName === "trade") {
+        updatePaperOrderTicketUI(true);
       }
     }
     window._switchPaperSubtab = switchPaperSubtab;

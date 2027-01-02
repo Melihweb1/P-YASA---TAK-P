@@ -84,6 +84,7 @@ from paper_trader import (
     cancel_paper_order,
     check_paper_orders_for_all_users,
     ensure_paper_account,
+    get_asset_price_and_ai_verdict,
     get_paper_chart_markers,
     get_paper_leaderboard,
     get_paper_summary,
@@ -1223,28 +1224,79 @@ class AppHandler(BaseHTTPRequestHandler):
                 lim = max(1, min(60, int(qs.get("limit", ["25"])[0])))
             except Exception:
                 lim = 25
+            cat_f = sanitize_text(qs.get("category", ["all"])[0], 24).lower()
             now_t = time.time()
             with STATE_LOCK:
                 cs_ver = REFRESH_STATE["coin_scan_version"]
                 cs_run = REFRESH_STATE["coin_scan_running"]
                 next_in = max(0, int(REFRESH_STATE["next_coin_scan_ts"] - now_t)) if AUTO_CONFIG["enabled"] else None
                 iv_sec = AUTO_CONFIG["coin_scan_interval_sec"]
-            live_1h = get_latest_coin_scan(action_filter="buy", timeframe="1h").get("items", [])
-            live_1d = get_latest_coin_scan(action_filter="buy", timeframe="1d").get("items", [])
-            # Kaliteli (RSI < 68) güncel alınabilir fırsatlar
             live_buys = []
             seen_b = set()
-            for item in sorted(live_1h + live_1d, key=lambda x: float(x.get("score") or 0), reverse=True):
-                key = (str(item.get("symbol") or "").upper(), str(item.get("timeframe") or "1h"))
-                if key in seen_b:
-                    continue
-                if item.get("rsi14") is not None and float(item["rsi14"]) >= 68.0:
-                    continue
-                seen_b.add(key)
-                live_buys.append(item)
+            # 1) Kripto canlı ALINIR fırsatları (1h + 1d)
+            if cat_f in ("all", "coin"):
+                live_1h = get_latest_coin_scan(action_filter="buy", timeframe="1h").get("items", [])
+                live_1d = get_latest_coin_scan(action_filter="buy", timeframe="1d").get("items", [])
+                for item in sorted(live_1h + live_1d, key=lambda x: float(x.get("score") or 0), reverse=True):
+                    sym_u = str(item.get("symbol") or "").upper()
+                    tf_u = str(item.get("timeframe") or "1h")
+                    key = (sym_u, tf_u)
+                    if key in seen_b:
+                        continue
+                    if item.get("rsi14") is not None and float(item["rsi14"]) >= 68.0:
+                        continue
+                    seen_b.add(key)
+                    row = dict(item)
+                    row["category"] = "coin"
+                    row["currency"] = "USD"
+                    row["verdict"] = "ALINIR"
+                    live_buys.append(row)
+
+            # 2) BIST, Yabancı Hisse, Altın, Döviz, Endeks ALINIR fırsatları (daily_analysis)
+            if cat_f != "coin":
+                try:
+                    da_res = query_analysis(category="all" if cat_f == "all" else cat_f, signal_filter="all", sort_by="score", sort_dir="desc")
+                    for a in (da_res.get("items") or []):
+                        acat = str(a.get("primary_category") or "").lower()
+                        if acat == "coin":
+                            continue
+                        if cat_f != "all":
+                            if cat_f == "yabanci" and not (acat == "yabanci" or acat.startswith("yb_")):
+                                continue
+                            elif cat_f != "yabanci" and acat != cat_f:
+                                continue
+                        sc = float(a.get("score") or 0)
+                        rsi = a.get("rsi14")
+                        if sc < 64.0:
+                            continue
+                        if rsi is not None and float(rsi) >= 68.0:
+                            continue
+                        sym_u = str(a.get("symbol") or "").upper()
+                        key = (sym_u, "1d")
+                        if key in seen_b:
+                            continue
+                        seen_b.add(key)
+                        live_buys.append({
+                            "symbol": sym_u,
+                            "name": a.get("name") or sym_u,
+                            "category": "yabanci" if acat.startswith("yb_") else acat,
+                            "currency": a.get("currency") or "TRY",
+                            "timeframe": "1d",
+                            "price": a.get("price"),
+                            "target_price": a.get("resistance_high") or a.get("resistance_low"),
+                            "stop_price": a.get("stop_ref"),
+                            "score": sc,
+                            "rsi14": rsi,
+                            "verdict": "ALINIR",
+                            "reasons": a.get("summary_tr") or a.get("signal") or "Teknik alım bölgesi",
+                        })
+                except Exception:
+                    pass
+
+            live_buys.sort(key=lambda x: float(x.get("score") or 0), reverse=True)
             history = get_recent_coin_opportunities(limit=lim)
             send_json(self, {
-                "live_buys": live_buys[:12],
+                "live_buys": live_buys[:24],
                 "history": history,
                 "running": cs_run,
                 "interval_sec": iv_sec,
@@ -1425,14 +1477,7 @@ class AppHandler(BaseHTTPRequestHandler):
             if not sym:
                 send_json(self, {"error": "Sembol gerekli"}, status=400)
                 return
-            price_usd = _get_live_coin_price(sym, max_age_sec=3.0)
-            usd_try = _get_usd_try()
-            send_json(self, {
-                "symbol": sym,
-                "price_usd": price_usd,
-                "usd_try": round(usd_try, 4),
-                "price_try": round(price_usd * usd_try, 4) if price_usd else None,
-            })
+            send_json(self, get_asset_price_and_ai_verdict(sym))
             return
 
         if path == "/api/news":

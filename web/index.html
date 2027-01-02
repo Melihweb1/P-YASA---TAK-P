@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Piyasa Analiz Takip</title>
-  <link rel="stylesheet" href="/styles.css?v=77" />
+  <link rel="stylesheet" href="/styles.css?v=78" />
 </head>
 <body>
   <!-- TradingView Tarzı Canlı Kayan Piyasa Şeridi -->
@@ -574,16 +574,16 @@
           <button type="button" class="pro-subtab" data-ptab="real">Gerçek Portföy</button>
         </div>
 
-        <!-- Canlı Coin Fırsat Radarı & Bildirim Merkezi -->
+        <!-- Canlı Tüm Piyasalar Fırsat Radarı & Bildirim Merkezi -->
         <div class="paper-tab-pane hidden" data-ptab-pane="opportunities">
           <div class="opp-radar-bar">
             <div class="opp-radar-info">
               <div class="opp-radar-title-row">
                 <span class="opp-live-dot" aria-hidden="true"></span>
-                <strong>Sürekli Alınabilir Coin Radarı</strong>
+                <strong>Sürekli Alınabilir Fırsat Radarı</strong>
                 <span class="scope-badge" id="oppIntervalBadge">Her 5 dk</span>
               </div>
-              <div class="opp-radar-sub" id="oppScanMeta">40 Binance coini sürekli taranır; dönüş onaylı fırsat çıkınca anlık bildirim gelir.</div>
+              <div class="opp-radar-sub" id="oppScanMeta">Coin, BIST, Yabancı Hisse, Altın ve Döviz taranır; ALINIR fırsatı çıkınca anlık bildirim gelir.</div>
             </div>
             <div class="opp-radar-actions">
               <button type="button" class="ghost-btn opp-notif-btn" id="enableBrowserNotifBtn">🔔 Bildirimleri Aç</button>
@@ -591,8 +591,18 @@
             </div>
           </div>
 
+          <div class="opp-cat-filter" id="oppCatFilter" role="tablist" aria-label="Fırsat kategorisi">
+            <button type="button" class="po-chip active" data-oppcat="all">Tümü</button>
+            <button type="button" class="po-chip" data-oppcat="coin">Coin</button>
+            <button type="button" class="po-chip" data-oppcat="bist">BIST</button>
+            <button type="button" class="po-chip" data-oppcat="yabanci">Yabancı</button>
+            <button type="button" class="po-chip" data-oppcat="altin">Altın</button>
+            <button type="button" class="po-chip" data-oppcat="doviz">Döviz</button>
+            <button type="button" class="po-chip" data-oppcat="endeks">Endeks</button>
+          </div>
+
           <div class="opp-section-head">
-            <span>Şu An Alınabilir Fırsatlar</span>
+            <span>Şu An ALINIR Fırsatları</span>
             <small id="oppLiveCount">Yükleniyor…</small>
           </div>
           <div class="opp-live-grid" id="oppLiveGrid">
@@ -728,24 +738,47 @@
 
           <form id="paperOrderForm" class="po-form" autocomplete="off">
             <div class="po-grid">
-              <!-- Coin & Canlı Fiyat -->
-              <div class="po-field">
-                <label for="paperOrderSym">Coin Sembolü</label>
+              <!-- Varlık Kategorisi, Sembol & Canlı Fiyat -->
+              <div class="po-field po-field-wide">
+                <label for="paperOrderSym">Varlık Seç (Coin, BIST, Yabancı, Altın, Döviz, Endeks)</label>
+                <div class="po-cat-bar" id="paperAssetCatBar" role="tablist" aria-label="Varlık kategorisi">
+                  <button type="button" class="po-chip active" data-pcat="all">Tümü</button>
+                  <button type="button" class="po-chip" data-pcat="coin">Coin</button>
+                  <button type="button" class="po-chip" data-pcat="bist">BIST</button>
+                  <button type="button" class="po-chip" data-pcat="yabanci">Yabancı</button>
+                  <button type="button" class="po-chip" data-pcat="altin">Altın</button>
+                  <button type="button" class="po-chip" data-pcat="doviz">Döviz</button>
+                  <button type="button" class="po-chip" data-pcat="endeks">Endeks</button>
+                </div>
                 <div class="po-sym-row">
-                  <input type="text" id="paperOrderSym" class="tv-select po-sym-input" list="paperCoinDatalist" placeholder="BTC, ETH, SOL…" maxlength="12" value="BTC" />
+                  <input type="text" id="paperOrderSym" class="tv-select po-sym-input" list="paperCoinDatalist" placeholder="BTC, THYAO, GRAM-ALTIN, NVDA, USD/TRY…" maxlength="24" value="BTC" />
                   <datalist id="paperCoinDatalist"></datalist>
                   <div class="po-live-pill" id="paperOrderLivePill">Canlı: —</div>
                 </div>
                 <div class="po-chips" id="paperOrderQuickCoins"></div>
+
+                <!-- Canlı AI ALINIR / ALINMAZ Yorum Kartı (Tüm Varlıklar) -->
+                <div class="po-ai-card is-wait" id="paperAiVerdictCard">
+                  <div class="po-ai-top">
+                    <div class="po-ai-left">
+                      <span class="po-ai-badge is-wait" id="paperAiBadge">⏳ BEKLE</span>
+                      <strong id="paperAiTitle">Yapay Zeka Yorumu</strong>
+                      <span class="po-ai-meta mono" id="paperAiMeta">Skor —</span>
+                    </div>
+                    <button type="button" class="ghost-btn po-ai-apply-btn" id="paperApplyAiLevelsBtn" title="Yapay zekanın önerdiği Stop-Loss ve Hedef seviyelerini emire doldur">Seviyeleri Emire Yaz</button>
+                  </div>
+                  <p class="po-ai-comment" id="paperAiComment">Bir varlık seç (Coin, BIST, Altın, Döviz, Yabancı Hisse); yapay zeka anında ALINIR / ALINMAZ yorumu yapsın.</p>
+                  <div class="po-ai-levels mono" id="paperAiLevels"></div>
+                </div>
               </div>
 
               <!-- Hedef Fiyat (Limit / Stop) -->
               <div class="po-field hidden" id="paperTargetPriceWrap">
                 <div class="po-label-row">
-                  <label for="paperOrderTargetPrice" id="paperTargetPriceLabel">Hedef Fiyat (USD)</label>
+                  <label for="paperOrderTargetPrice" id="paperTargetPriceLabel">Hedef Fiyat</label>
                   <button type="button" class="po-mini-link" id="paperFillLiveBtn">Canlı Fiyatı Yaz</button>
                 </div>
-                <input type="number" id="paperOrderTargetPrice" class="tv-select" step="any" min="0" placeholder="Örn: 82500" />
+                <input type="number" id="paperOrderTargetPrice" class="tv-select" step="any" min="0" placeholder="Örn: 310.50" />
                 <div class="po-chips" id="paperPriceOffsetChips">
                   <button type="button" class="po-chip" data-poff="-5">-%5</button>
                   <button type="button" class="po-chip" data-poff="-2">-%2</button>
@@ -788,10 +821,10 @@
 
               <!-- Opsiyonel Özel Stop-Loss & Take-Profit (BUY) -->
               <div class="po-field po-sltp-wrap" id="paperSlTpWrap">
-                <label>Özel Stop-Loss / Hedef (USD · isteğe bağlı)</label>
+                <label id="paperSlTpLabel">Özel Stop-Loss / Hedef (isteğe bağlı)</label>
                 <div class="po-sltp-row">
-                  <input type="number" id="paperOrderSlPrice" class="tv-select" step="any" min="0" placeholder="Stop-Loss ($)" />
-                  <input type="number" id="paperOrderTpPrice" class="tv-select" step="any" min="0" placeholder="Take-Profit ($)" />
+                  <input type="number" id="paperOrderSlPrice" class="tv-select" step="any" min="0" placeholder="Stop-Loss" />
+                  <input type="number" id="paperOrderTpPrice" class="tv-select" step="any" min="0" placeholder="Take-Profit" />
                 </div>
                 <div class="po-sub-note">Boş bırakırsan yukarıdaki otomatik % Stop-Loss / Take-Profit uygulanır.</div>
               </div>
@@ -1654,7 +1687,7 @@
 
   <div class="toast hidden" id="toast"></div>
 
-  <script src="/chart_studio.js?v=77"></script>
-  <script src="/app.js?v=77"></script>
+  <script src="/chart_studio.js?v=78"></script>
+  <script src="/app.js?v=78"></script>
 </body>
 </html>

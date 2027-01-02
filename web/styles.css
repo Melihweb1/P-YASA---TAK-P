@@ -3946,3 +3946,123 @@ body {
   }
 }
 
+/* ============================================================================
+   v78 — TÜM VARLIKLARDA AL/SAT + CANLI AI ALINIR/ALINMAZ YORUM KARTI
+   ============================================================================ */
+.po-field-wide {
+  grid-column: 1 / -1;
+}
+.po-cat-bar,
+.opp-cat-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+  margin-bottom: 6px;
+}
+.po-cat-bar::-webkit-scrollbar,
+.opp-cat-filter::-webkit-scrollbar { display: none; }
+.po-cat-bar .po-chip,
+.opp-cat-filter .po-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.opp-cat-filter {
+  margin-bottom: 11px;
+}
+
+.po-ai-card {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border-radius: 11px;
+  background: #10141c;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.po-ai-card.is-buy {
+  background: linear-gradient(135deg, rgba(14, 203, 129, 0.1), rgba(16, 20, 28, 0.96));
+  border-color: rgba(14, 203, 129, 0.34);
+}
+.po-ai-card.is-avoid {
+  background: linear-gradient(135deg, rgba(246, 70, 93, 0.11), rgba(16, 20, 28, 0.96));
+  border-color: rgba(246, 70, 93, 0.35);
+}
+.po-ai-card.is-wait {
+  background: linear-gradient(135deg, rgba(240, 185, 11, 0.08), rgba(16, 20, 28, 0.96));
+  border-color: rgba(240, 185, 11, 0.28);
+}
+.po-ai-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.po-ai-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 13px;
+  color: #f8fafc;
+}
+.po-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+.po-ai-badge.is-buy { background: rgba(14, 203, 129, 0.2); color: #34e09b; border: 1px solid rgba(14, 203, 129, 0.45); }
+.po-ai-badge.is-avoid { background: rgba(246, 70, 93, 0.2); color: #fb7185; border: 1px solid rgba(246, 70, 93, 0.45); }
+.po-ai-badge.is-wait { background: rgba(240, 185, 11, 0.18); color: #fcd535; border: 1px solid rgba(240, 185, 11, 0.4); }
+.po-ai-meta {
+  font-size: 11.4px;
+  color: var(--text-muted);
+}
+.po-ai-apply-btn {
+  padding: 5px 10px !important;
+  font-size: 11.2px !important;
+  min-height: 30px;
+}
+.po-ai-comment {
+  margin: 0;
+  font-size: 12.1px;
+  color: #cbd5e1;
+  line-height: 1.48;
+}
+.po-ai-levels {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11px;
+}
+.po-ai-lvl {
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+}
+.po-ai-lvl.stop { color: #fda4af; border-color: rgba(246, 70, 93, 0.26); }
+.po-ai-lvl.target { color: #6ee7b7; border-color: rgba(14, 203, 129, 0.28); }
+.po-ai-lvl.rr { color: #fcd535; border-color: rgba(240, 185, 11, 0.28); }
+
+@media (max-width: 680px) {
+  .po-ai-apply-btn {
+    width: 100%;
+    min-height: 38px;
+    justify-content: center;
+  }
+}
+
+
