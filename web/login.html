@@ -744,22 +744,56 @@
       if (tabLoginBtn) tabLoginBtn.addEventListener("click", () => { applyMode("login"); usernameInput.focus(); });
       if (tabRegisterBtn) tabRegisterBtn.addEventListener("click", () => { applyMode("register"); usernameInput.focus(); });
 
-      async function init() {
-        try {
-          const res = await fetch("/api/auth/status", { cache: "no-store" });
-          const d = await res.json();
-          if (d.authenticated) {
-            window.location.replace("/");
-            return;
-          }
-          isConfigured = Boolean(d.configured);
-          applyMode(isConfigured ? "login" : "setup");
-          authForm.classList.remove("hidden");
-          usernameInput.focus();
-        } catch {
-          showErr("Sunucuya bağlanılamadı.");
-        }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).catch(() => {});
       }
+
+      let initRunning = false;
+      async function init() {
+        if (initRunning) return;
+        initRunning = true;
+        clearErr();
+        const maxAttempts = 30;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const killer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch {} }, 10000) : null;
+            const res = await fetch(`/api/auth/status?t=${Date.now()}`, {
+              cache: "no-store",
+              signal: ctrl ? ctrl.signal : undefined,
+            });
+            if (killer) clearTimeout(killer);
+            const ct = (res.headers.get("content-type") || "").toLowerCase();
+            if (res.ok && ct.includes("application/json")) {
+              const d = await res.json();
+              if (d.authenticated) {
+                window.location.replace("/");
+                return;
+              }
+              isConfigured = Boolean(d.configured);
+              applyMode(isConfigured ? "login" : "setup");
+              authForm.classList.remove("hidden");
+              usernameInput.focus();
+              initRunning = false;
+              return;
+            }
+          } catch {}
+          cardTitle.textContent = "Sunucu Uyanıyor…";
+          cardSub.textContent = `Bağlantı kuruluyor (deneme ${attempt}/${maxAttempts}) — sayfa otomatik açılacak`;
+          await new Promise((r) => setTimeout(r, attempt < 10 ? 2000 : 2500));
+        }
+        initRunning = false;
+        cardTitle.textContent = "Bağlantı Kurulamadı";
+        cardSub.textContent = "Sunucu şu an yanıt vermiyor, tekrar deneyebilirsin.";
+        showErr("Sunucuya bağlanılamadı. Tekrar denemek için sayfayı yenileyin veya birkaç saniye bekleyin.");
+      }
+
+      window.addEventListener("online", () => {
+        if (authForm.classList.contains("hidden")) init();
+      });
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && authForm.classList.contains("hidden")) init();
+      });
 
       authForm.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -786,11 +820,34 @@
             : (mode === "register"
               ? { username, password, password_confirm: confirmPw }
               : { username, password, totp_code: totpInput ? totpInput.value.trim() : "" });
-          const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Requested-With": "PiyasaAnaliz" },
-            body: JSON.stringify(payload),
-          });
+          let res = null;
+          for (let tryNo = 0; tryNo < 3; tryNo++) {
+            try {
+              res = await fetch(endpoint, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-Requested-With": "PiyasaAnaliz" },
+                body: JSON.stringify(payload),
+              });
+              const ct = (res.headers.get("content-type") || "").toLowerCase();
+              if ((res.status === 502 || res.status === 503 || res.status === 504 || !ct.includes("application/json")) && tryNo < 2) {
+                await new Promise((r) => setTimeout(r, 2000));
+                continue;
+              }
+              break;
+            } catch (netErr) {
+              if (tryNo < 2) {
+                await new Promise((r) => setTimeout(r, 2000));
+                continue;
+              }
+              throw netErr;
+            }
+          }
+          const ct = (res && res.headers.get("content-type") || "").toLowerCase();
+          if (!res || !ct.includes("application/json")) {
+            showErr("Sunucu uyanıyor, birkaç saniye sonra tekrar deneyin.");
+            setLoading(false, idleText);
+            return;
+          }
           const d = await res.json().catch(() => ({}));
           if (!res.ok) {
             if (d.totp_required && totpWrap) {
@@ -803,7 +860,7 @@
           }
           window.location.replace("/");
         } catch {
-          showErr("Bağlantı hatası.");
+          showErr("Bağlantı hatası. Sunucu uyanıyor olabilir, birkaç saniye sonra tekrar deneyin.");
           setLoading(false, idleText);
         }
       });

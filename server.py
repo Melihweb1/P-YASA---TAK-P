@@ -129,6 +129,9 @@ REFRESH_LOCK = threading.Lock()
 CRYPTO_LOCK = threading.Lock()
 STATE_LOCK = threading.Lock()
 STOP_EVENT = threading.Event()
+APP_READY = threading.Event()
+APP_READY.set()
+STARTUP_ERROR: str | None = None
 
 AUTO_CONFIG = {
     "enabled": True,
@@ -879,6 +882,97 @@ def serve_static(handler: BaseHTTPRequestHandler, rel_path: str, has_version: bo
     handler.wfile.write(data)
 
 
+_WAKING_HTML_TEMPLATE = """<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#080c12" />
+  <title>Piyasa Analiz Takip — Bağlanılıyor…</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100vh;
+      background: radial-gradient(circle at 50% 20%, rgba(240,185,11,0.12), transparent 55%), #080c12;
+      color: #eaecef;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: grid; place-items: center;
+    }
+    .card {
+      width: min(360px, 90vw); padding: 28px 24px; border-radius: 16px; text-align: center;
+      background: linear-gradient(180deg, rgba(22,27,41,0.96), rgba(13,17,26,0.98));
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+    }
+    .spin {
+      width: 38px; height: 38px; margin: 0 auto 16px; border-radius: 50%;
+      border: 3px solid rgba(240,185,11,0.22); border-top-color: #f0b90b;
+      animation: s 0.85s linear infinite;
+    }
+    @keyframes s { to { transform: rotate(360deg); } }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 800; color: #fff; }
+    p { margin: 0 0 18px; font-size: 13px; line-height: 1.5; color: #9aa3b2; }
+    .meta { font-size: 11.5px; color: #6c7584; margin-bottom: 14px; }
+    button {
+      background: linear-gradient(90deg, #f0b90b, #fcd535); color: #0b0e11;
+      border: none; border-radius: 10px; padding: 10px 18px;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="spin" aria-hidden="true"></div>
+    <h1>Sunucu Hazırlanıyor…</h1>
+    <p>__SUBTITLE__</p>
+    <div class="meta" id="st">Bağlantı kontrol ediliyor…</div>
+    <button type="button" id="retryBtn">Şimdi Yenile</button>
+  </div>
+  <script>
+    (function () {
+      var st = document.getElementById("st");
+      var btn = document.getElementById("retryBtn");
+      var n = 0;
+      function check() {
+        n++;
+        if (st) st.textContent = "Bağlantı bekleniyor (deneme " + n + ")…";
+        fetch("/api/ping?t=" + Date.now(), { cache: "no-store" })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (d && d.ok && d.ready !== false) {
+              window.location.replace(window.location.pathname + window.location.search);
+            } else {
+              setTimeout(check, 1500);
+            }
+          })
+          .catch(function () { setTimeout(check, 2000); });
+      }
+      if (btn) btn.addEventListener("click", function () { window.location.reload(); });
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) check(); });
+      setTimeout(check, 1200);
+    })();
+  </script>
+</body>
+</html>
+"""
+
+
+def send_waking_html(
+    handler: BaseHTTPRequestHandler,
+    subtitle: str = "Uygulama uyku modundan uyanıyor, birkaç saniye içinde otomatik açılacak.",
+    status: int = 503,
+) -> None:
+    body = _WAKING_HTML_TEMPLATE.replace("__SUBTITLE__", subtitle).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "text/html; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+    handler.send_header("Retry-After", "2")
+    apply_security_headers(handler)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
 class AppHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -976,15 +1070,91 @@ class AppHandler(BaseHTTPRequestHandler):
         u = _cached_get_user(sess["username"])
         return bool(u and u.get("role", "admin") == "admin")
 
+    def do_HEAD(self) -> None:
+        try:
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            if path == "/api/ping":
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+                apply_security_headers(self)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if path in PUBLIC_STATIC_PATHS or path in ("/", "/api/auth/status"):
+                status = 200 if (APP_READY.is_set() or path in PUBLIC_STATIC_PATHS) else 503
+                self.send_response(status)
+                self.send_header("Content-Type", "text/html; charset=utf-8" if not path.startswith("/api/") else "application/json; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                if status == 503:
+                    self.send_header("Retry-After", "2")
+                apply_security_headers(self)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_response(200 if APP_READY.is_set() else 503)
+            self.send_header("Cache-Control", "no-store")
+            apply_security_headers(self)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+
     def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        try:
+            self._do_GET_impl(parsed, path)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except Exception as exc:
+            print(f"[GET {path}] geçici hata: {exc}", flush=True)
+            try:
+                if path.startswith("/api/"):
+                    send_json(
+                        self,
+                        {"error": "Sunucu geçici olarak meşgul, lütfen kısa süre bekleyin.", "retry": True},
+                        status=503,
+                        extra_headers=[("Retry-After", "2")],
+                    )
+                else:
+                    send_waking_html(
+                        self,
+                        subtitle="Sunucu bağlantısı yenileniyor, sayfa birkaç saniye içinde otomatik açılacak.",
+                    )
+            except Exception:
+                pass
+
+    def _do_GET_impl(self, parsed, path: str) -> None:
         qs = urllib.parse.parse_qs(parsed.query)
         has_ver = "v" in qs
 
         # Hafif sağlık/uyanık tutma ucu (hiçbir özel veya piyasa verisi döndürmez)
         if path == "/api/ping":
-            send_json(self, {"ok": True, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+            send_json(self, {
+                "ok": True,
+                "ready": APP_READY.is_set(),
+                "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            })
+            return
+
+        # Korumasız public dosyalar (login ekranı + PWA ikonlar + SW) her zaman anında döner
+        if path in PUBLIC_STATIC_PATHS:
+            serve_static(self, path, has_version=has_ver)
+            return
+
+        # Veritabanı henüz başlangıç kurulumunu tamamlamadıysa bekletme ekranı / 503 dön
+        if not APP_READY.is_set():
+            if path.startswith("/api/"):
+                send_json(
+                    self,
+                    {"error": "Sunucu başlatılıyor, lütfen birkaç saniye bekleyin.", "starting": True},
+                    status=503,
+                    extra_headers=[("Retry-After", "2")],
+                )
+            else:
+                send_waking_html(self)
             return
 
         # Auth status (açık endpoint)
@@ -1002,11 +1172,6 @@ class AppHandler(BaseHTTPRequestHandler):
                 "username": sess["username"] if sess else None,
                 "role": (user.get("role", "admin") if user else None),
             })
-            return
-
-        # Korumasız public dosyalar (login ekranı + PWA ikonlar)
-        if path in PUBLIC_STATIC_PATHS:
-            serve_static(self, path, has_version=has_ver)
             return
 
         # Ana sayfa / diğer static dosyalar: giriş yoksa login.html'e yönlendir
@@ -1527,6 +1692,31 @@ class AppHandler(BaseHTTPRequestHandler):
         send_json(self, {"error": "Bilinmeyen endpoint"}, status=404)
 
     def do_POST(self) -> None:
+        try:
+            self._do_POST_impl()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except Exception as exc:
+            print(f"[POST {self.path}] geçici hata: {exc}", flush=True)
+            try:
+                send_json(
+                    self,
+                    {"error": "Sunucu geçici olarak meşgul, lütfen birkaç saniye sonra tekrar deneyin.", "retry": True},
+                    status=503,
+                    extra_headers=[("Retry-After", "2")],
+                )
+            except Exception:
+                pass
+
+    def _do_POST_impl(self) -> None:
+        if not APP_READY.is_set():
+            send_json(
+                self,
+                {"error": "Sunucu başlatılıyor, lütfen birkaç saniye bekleyin.", "starting": True},
+                status=503,
+                extra_headers=[("Retry-After", "2")],
+            )
+            return
         if not self._check_csrf():
             send_json(self, {"error": "CSRF doğrulaması başarısız"}, status=403)
             return
@@ -1988,6 +2178,31 @@ class AppHandler(BaseHTTPRequestHandler):
         send_json(self, {"error": "Bilinmeyen endpoint"}, status=404)
 
     def do_DELETE(self) -> None:
+        try:
+            self._do_DELETE_impl()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+        except Exception as exc:
+            print(f"[DELETE {self.path}] geçici hata: {exc}", flush=True)
+            try:
+                send_json(
+                    self,
+                    {"error": "Sunucu geçici olarak meşgul, lütfen birkaç saniye sonra tekrar deneyin.", "retry": True},
+                    status=503,
+                    extra_headers=[("Retry-After", "2")],
+                )
+            except Exception:
+                pass
+
+    def _do_DELETE_impl(self) -> None:
+        if not APP_READY.is_set():
+            send_json(
+                self,
+                {"error": "Sunucu başlatılıyor, lütfen birkaç saniye bekleyin.", "starting": True},
+                status=503,
+                extra_headers=[("Retry-After", "2")],
+            )
+            return
         if not self._check_csrf():
             send_json(self, {"error": "CSRF doğrulaması başarısız"}, status=403)
             return
@@ -2044,34 +2259,90 @@ class AppHandler(BaseHTTPRequestHandler):
         send_json(self, {"error": "Bilinmeyen endpoint"}, status=404)
 
 
+class AppHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
+def _bootstrap_app() -> None:
+    """Veritabanı kurulumu, katalog senkronu ve ilk veri çekimini portu bloklamadan yürütür."""
+    global STARTUP_ERROR
+    attempt = 0
+    while not STOP_EVENT.is_set():
+        attempt += 1
+        try:
+            init_db()
+            STARTUP_ERROR = None
+            APP_READY.set()
+            try:
+                setup_state = "TAMAM" if has_auth_user() else "İLK GİRİŞTE"
+                print(
+                    f"Güvenlik: scrypt + AES-256-GCM + HttpOnly oturum + 5 deneme/5 dk IP kilidi | Kurulum: {setup_state}",
+                    flush=True,
+                )
+            except Exception:
+                pass
+            break
+        except Exception as exc:
+            STARTUP_ERROR = str(exc)
+            wait_sec = min(5.0, 1.0 * attempt)
+            print(f"[Başlatma] Veritabanı bağlantısı bekleniyor (deneme {attempt}): {exc}", flush=True)
+            if STOP_EVENT.wait(wait_sec):
+                return
+
+    if STOP_EVENT.is_set():
+        return
+
+    for sc_attempt in range(1, 5):
+        try:
+            sync_catalog(build_catalog())
+            with STATE_LOCK:
+                REFRESH_STATE["data_version"] += 1
+            break
+        except Exception as exc:
+            print(f"[Başlatma] Katalog senkronu yeniden deneniyor ({sc_attempt}): {exc}", flush=True)
+            if STOP_EVENT.wait(min(4.0, 1.0 * sc_attempt)):
+                return
+
+    if STOP_EVENT.is_set():
+        return
+
+    scheduler = threading.Thread(target=auto_refresh_loop, daemon=True)
+    scheduler.start()
+
+    try:
+        meta = get_meta(FILTER_TABS)
+        if meta["priced_count"] == 0:
+            print("İlk çalıştırma: veritabanı boş, ilk piyasa verileri arka planda çekiliyor...", flush=True)
+            run_fetch(verbose=True)
+            with STATE_LOCK:
+                REFRESH_STATE["data_version"] += 1
+    except Exception as exc:
+        print(f"[Başlatma] İlk piyasa verisi çekim uyarısı: {exc}", flush=True)
+
+
 def main() -> None:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
 
-    init_db()
-    sync_catalog(build_catalog())
-
-    meta = get_meta(FILTER_TABS)
-    if meta["priced_count"] == 0:
-        print("İlk çalıştırma: veritabanı boş, ilk piyasa verileri çekiliyor...")
-        run_fetch(verbose=True)
-
     host = os.environ.get("PIYASA_HOST", "0.0.0.0")
     port = int(os.environ.get("PIYASA_PORT", "8080"))
     REFRESH_STATE["active_port"] = port
 
-    scheduler = threading.Thread(target=auto_refresh_loop, daemon=True)
-    scheduler.start()
-
-    server = ThreadingHTTPServer((host, port), AppHandler)
+    APP_READY.clear()
+    server = AppHTTPServer((host, port), AppHandler)
     lan_ips = get_lan_ips()
-    print("Piyasa Analiz Takip (ŞİFRELİ & KORUMALI) çalışıyor:")
-    print(f"  Bilgisayar: http://127.0.0.1:{port}")
+    print("Piyasa Analiz Takip (ŞİFRELİ & KORUMALI) çalışıyor:", flush=True)
+    print(f"  Bilgisayar: http://127.0.0.1:{port}", flush=True)
     for ip in lan_ips:
-        print(f"  Mobil (Wi-Fi): http://{ip}:{port}")
-    print(f"Güvenlik: scrypt + AES-256-GCM + HttpOnly oturum + 5 deneme/5 dk IP kilidi | Kurulum: {'TAMAM' if has_auth_user() else 'İLK GİRİŞTE'}")
+        print(f"  Mobil (Wi-Fi): http://{ip}:{port}", flush=True)
+
+    bootstrap_thread = threading.Thread(target=_bootstrap_app, daemon=True)
+    bootstrap_thread.start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
